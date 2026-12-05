@@ -13,7 +13,9 @@ RUN python -m venv /venv && /venv/bin/pip install --require-hashes --no-deps -r 
 
 FROM python:3.12-slim-bookworm
 ARG VOICE=1
+# upgrade: Debian security fixes land before the python base image is rebuilt (CI's image scan fails without them)
 RUN apt-get update \
+ && apt-get upgrade -y --no-install-recommends \
  && apt-get install -y --no-install-recommends ca-certificates tini $( [ "$VOICE" = "1" ] && echo ffmpeg ) \
  && rm -rf /var/lib/apt/lists/* \
  && useradd --uid 10001 --user-group --home-dir /data --no-create-home --shell /usr/sbin/nologin jobhq \

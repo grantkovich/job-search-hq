@@ -12,12 +12,22 @@
     </fieldset>
     <div class="card inset">
       <h3>Your Claude plan {% if claude_code.signed_in %}<span class="good small">signed in</span>{% else %}<span class="muted small">not signed in</span>{% endif %}</h3>
+      {% if ctx.config.local %}
+      <p class="small">Your plan is signed in once on this computer, through Claude's own sign-in screen. Job Search HQ never sees your Claude password or token. Once it says signed in, choose "My own Claude plan" above and Save. Plans are personal: only use your own.</p>
+      <details class="admin" open><summary>How to sign in</summary>
+        <p class="small">Open PowerShell (Windows) or Terminal (Mac, Linux) in your job-search-hq folder and run:</p>
+        <p>Windows: <code class="copy">.\local claude-login</code></p>
+        <p>Mac or Linux: <code class="copy">scripts/local.sh claude-login</code></p>
+        <p class="small muted">Claude Code shows a link: open it, sign in to your own Claude account, and paste the code back. Then reload this page.</p>
+      </details>
+      {% else %}
       <p class="small">Your plan is signed in once on the server, through Claude's own sign-in screen; whoever runs your server does this with you. Job Search HQ never sees your Claude password or token. Once it says signed in, choose "My own Claude plan" above and Save. Plans are personal: only use your own.</p>
       <details class="admin"><summary>For whoever runs your server</summary>
         <p class="small">In Cloud Shell, connect to the server and run:</p>
         <p><code class="copy">sudo jobsctl claude-login {{ instance }}</code></p>
         <p class="small muted">Claude Code shows a link: the job seeker opens it, signs in to their own Claude account, and pastes the code back.</p>
       </details>
+      {% endif %}
       {% if claude_code.signed_in %}<button class="btn small" type="button" hx-post="/settings/claude/logout" hx-confirm="Sign your Claude plan out on this copy?">Sign my Claude plan out</button>{% endif %}
       {% if claude_code.error %}<p class="bad small">{{ claude_code.error }}</p>{% endif %}
     </div>

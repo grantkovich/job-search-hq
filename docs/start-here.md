@@ -17,7 +17,7 @@ This page is for anyone thinking about using Job Search HQ, whatever your job, c
 
 ## 1. What Job Search HQ is
 
-A private website for your job search, with an AI assistant built in. It runs on a small computer you rent from Google for little or nothing, so your information stays with you rather than with a job-search company. (The AI work is done by Anthropic's Claude, which receives what each task needs, such as your profile and a job posting.)
+A private website for your job search, with an AI assistant built in. It runs on a small computer you rent from Google for little or nothing, or on your own computer, so your information stays with you rather than with a job-search company. (The AI work is done by Anthropic's Claude, which receives what each task needs, such as your profile and a job posting.)
 
 Each day it:
 - **Collects jobs** from the LinkedIn and Indeed alert emails in your Gmail, and from company job pages you choose to watch.
@@ -85,6 +85,18 @@ Using a free LinkedIn Premium trial alongside it is optional.
 
 ## 6. Your path through the guides
 
+**First, choose where it runs.**
+
+| | Your own computer | A cloud server |
+|---|---|---|
+| **Good for** | One person who mostly uses one Windows PC, Mac or Linux computer | Using it from a phone or Chromebook, or setting it up for several people |
+| **Works** | Only while that computer is on and Docker Desktop is running. Phones can't reach it. | All the time, from any device |
+| **Costs** | Nothing beyond Claude. No card, no server, no domain. | A Google Cloud trial, then about $5 a month, plus about $12 a year for a domain if you want one |
+| **You install** | Docker Desktop and Git, on that computer | Nothing: setup runs in a browser tab |
+| **Guide** | **[local.md](local.md)**, start to finish (about an hour) | The steps below |
+
+**On your own computer,** follow [local.md](local.md), then [user-guide.md](user-guide.md). The rest of this section is for a cloud server.
+
 **If you're the helper,** in this order:
 1. **[cheap.md](cheap.md):** which free trials to start, and when (5 minutes).
 2. **[devices.md, Part 1](devices.md#part-1-setting-up-from-your-computer):** the steps for your computer: opening the setup terminal, copying and pasting, and keeping two tabs side by side (10 minutes).
@@ -123,6 +135,9 @@ Nothing breaks if you stop partway. The setup can be run again, and it picks up 
 | Word | What it means here |
 |---|---|
 | **Server** | A computer that's always on, in a Google data center, that runs your Job Search HQ. You rent it through Google Cloud. |
+| **Your own computer** | Running Job Search HQ on the PC or Mac in front of you instead of a server, with Docker Desktop. [local.md](local.md) explains it. |
+| **localhost** | The name a computer uses for itself. `http://localhost:8000` opens a copy running on the same computer, and only from it. |
+| **Docker Desktop** | A free program for Windows and Mac that runs Docker, so Job Search HQ can run on your own computer. |
 | **Google Cloud** | Google's service for renting servers. It's separate from Gmail, but you use the same Google account. |
 | **Free trial** | Google Cloud gives new accounts $300 of credit for 90 days. Job Search HQ uses a small part of it. |
 | **Always-free server** | A small server Google lets each account run at no charge. Job Search HQ moves there before the trial ends. |

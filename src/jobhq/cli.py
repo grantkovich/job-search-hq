@@ -48,7 +48,9 @@ def main(argv: list[str] | None = None) -> int:
         from .app import create_app
         from .context import build
         app = create_app(build(cfg))  # reuse the config read above: reading it removed the secrets from the environment
-        uvicorn.run(app, host="0.0.0.0", port=int(os.environ.get("PORT", "8000")), proxy_headers=True,  # noqa: S104  # nosec B104 - container port, only Caddy reaches it
+        # On a server only Caddy reaches the container, so its X-Forwarded-For is trusted. On your own computer nothing
+        # sits in front, so forwarded headers are ignored and nobody can pose as another client to dodge the rate limits.
+        uvicorn.run(app, host="0.0.0.0", port=int(os.environ.get("PORT", "8000")), proxy_headers=not cfg.local,  # noqa: S104  # nosec B104 - container port
                     forwarded_allow_ips="*", server_header=False, date_header=False, access_log=False, timeout_graceful_shutdown=20)
         return 0
     if command == "backup":

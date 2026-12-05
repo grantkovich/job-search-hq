@@ -243,6 +243,8 @@ async def settings_claude(request: Request):
         if key.startswith("sk-ant-oat"):
             return error("That's a Claude plan token, not an API key. To use your Claude plan, sign in to Claude Code instead (see below).")
     if mode == "claude_login" and not ctx.claude_code.status(fresh=True)["signed_in"]:
+        if ctx.config.local:
+            return error("Your Claude plan isn't signed in on this computer yet. The steps are under Claude on this page.")
         return error("Your Claude plan isn't signed in on the server yet. Whoever runs your server can do it: the steps are under Claude on this page.")
     budget = _dollars(str(f.get("budget", "")))
     if budget is None:

@@ -35,6 +35,7 @@ class Config:
     instance_name: str = "me"
     ai_parallel: int = 2
     workers: int = 2
+    local: bool = False  # one person's copy on their own computer (docs/local.md): no Caddy in front, set up with scripts/local.*
 
     @property
     def origin(self) -> str:
@@ -128,6 +129,7 @@ def load(env: dict[str, str] | None = None, scrub: bool = True) -> Config:
         instance_name=(source.get("JOBHQ_INSTANCE") or "me").strip(),
         ai_parallel=_small_int(source.get("JOBHQ_AI_PARALLEL"), 2),
         workers=_small_int(source.get("JOBHQ_WORKERS"), 2),
+        local=(source.get("JOBHQ_LOCAL") or "").lower() in ("1", "on", "true", "yes"),
     )
     if scrub and env is None:
         for name in SECRET_VARS:

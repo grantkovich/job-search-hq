@@ -11,7 +11,7 @@
   <h2>1. Connect Claude</h2>
   <p>Claude does the reading, scoring and writing. Use either:</p>
   <ul>
-    <li><strong>Your own Claude Pro or Max plan</strong> (Pro is $20 a month). Your plan is signed in once on the server, through Claude's own sign-in screen; whoever runs your server does this with you (see the end of this page). Job Search HQ never sees your Claude password or token. Then choose it in <a href="/settings#claude">Settings</a>.</li>
+    <li><strong>Your own Claude Pro or Max plan</strong> (Pro is $20 a month). {% if ctx.config.local %}Your plan is signed in once on this computer, through Claude's own sign-in screen (see the end of this page).{% else %}Your plan is signed in once on the server, through Claude's own sign-in screen; whoever runs your server does this with you (see the end of this page).{% endif %} Job Search HQ never sees your Claude password or token. Then choose it in <a href="/settings#claude">Settings</a>.</li>
     <li><strong>An Anthropic API key</strong> (pay per use). Create one at <a href="https://console.anthropic.com/settings/keys" target="_blank" rel="noopener noreferrer">console.anthropic.com → API keys</a>, add a few dollars of credit, and paste it in <a href="/settings#claude">Settings</a>. Settings has a monthly cap.</li>
   </ul>
 </section>
@@ -21,7 +21,7 @@
   {% if gmail_note %}<p class="alert">{{ gmail_note }}</p>{% endif %}
   {% if gmail_status %}<p class="alert bad">{{ gmail_status }}</p>{% endif %}
   <p>Job Search HQ reads job alert emails and messages from employers to keep your roles up to date. It can't send, delete or label anything.
-     Google will warn that the app isn't verified: that's expected for a private copy. Choose <em>Continue</em> (or <em>Advanced</em>, then <em>Go to …</em>), then tick the box to allow reading email. If Google says <em>Access blocked</em> instead, ask whoever runs your server to add your Google account (see the end of this page). Google disconnects private apps like this about once a week; you'll get a notification and a <em>Reconnect Gmail</em> button on Today.</p>
+     Google will warn that the app isn't verified: that's expected for a private copy. Choose <em>Continue</em> (or <em>Advanced</em>, then <em>Go to …</em>), then tick the box to allow reading email. If Google says <em>Access blocked</em> instead, {% if ctx.config.local %}add your Google account as a test user (see the end of this page){% else %}ask whoever runs your server to add your Google account (see the end of this page){% endif %}. Google disconnects private apps like this about once a week; you'll get a notification and a <em>Reconnect Gmail</em> button on Today.</p>
   {% if ctx.settings.has("gmail_refresh_token") %}
     <p class="good">Connected.{% if gmail_last %} Last checked {{ gmail_last|when }}.{% endif %}</p>
     <button class="btn" hx-post="/setup/gmail/disconnect" hx-confirm="Disconnect Gmail? Inbox updates will stop.">Disconnect Gmail</button>
@@ -83,6 +83,20 @@
 </section>
 
 <section class="card" id="admin">
+  {% if ctx.config.local %}
+  <details class="admin"><summary>Running it on this computer</summary>
+    <p class="small">Commands run in PowerShell (Windows) or Terminal (Mac, Linux), in your job-search-hq folder. On Windows type <code>.\local</code>; on a Mac or Linux, <code>scripts/local.sh</code>. Each step is in docs/local.md.</p>
+    <h3>Claude plan sign-in</h3>
+    <p class="small">Run <code>.\local claude-login</code> (Windows) or <code>scripts/local.sh claude-login</code> (Mac, Linux). Claude Code shows a link: open it, sign in to your own Claude account, and paste the code back.</p>
+    <h3>Gmail</h3>
+    <p class="small">If Google says <em>Access blocked</em>, add your Google account under <em>Test users</em> on the Audience page of your Google Cloud project (docs/local.md, Part 3).</p>
+    <h3>Google sign-in redirect</h3>
+    <p class="small">This must be listed in the Google Cloud console under the OAuth client's <em>Authorized redirect URIs</em>:</p>
+    <p><code class="copy">{{ redirect_uri }}</code></p>
+    <h3>Keeping it running</h3>
+    <p class="small">It only works while this computer is on and Docker Desktop is running. Back it up with <code>.\local backup</code> or <code>scripts/local.sh backup</code>.</p>
+  </details>
+  {% else %}
   <details class="admin"><summary>For whoever runs your server</summary>
     <p class="small">You don't need this part to use Job Search HQ; it's for the person who set up the server.</p>
     <h3>Claude plan sign-in</h3>
@@ -95,5 +109,6 @@
     <h3>After the free trial</h3>
     <p class="small">Moving to the free server (move-to-free.sh) is explained in docs/cheap.md.</p>
   </details>
+  {% endif %}
 </section>
 {% endblock %}

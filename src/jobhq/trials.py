@@ -36,6 +36,8 @@ def get(ctx: Ctx) -> list[dict]:
     today = datetime.now(ctx.config.tz).date()
     out = []
     for name, info in TRIALS.items():
+        if name == "gcp" and ctx.config.local:
+            continue  # a copy on your own computer has no server, so no Google Cloud trial to watch
         start = ctx.settings.get(_key(name, "start"))
         days = int(ctx.settings.get(_key(name, "days"), info["days"]))
         entry = {"name": name, **info, "days": days, "start": start or "", "end": "", "left": None}
