@@ -34,7 +34,6 @@ jobs:
     # docs/local.md on a fresh Linux machine with Docker: setup with fake Google answers, then everything a person runs.
     runs-on: ubuntu-24.04
     env:
-      JOBHQ_LOCAL_HOME: ${{ runner.temp }}/My Folder/JobSearchHQ
       JOBHQ_LOCAL_BUILD: "1"
       JOBHQ_GOOGLE_CLIENT_ID: 1234567890-ci.apps.googleusercontent.com
       JOBHQ_GOOGLE_CLIENT_SECRET: GOCSPX-not-a-real-secret
@@ -42,8 +41,10 @@ jobs:
       JOBHQ_TIMEZONE: America/Chicago
     steps:
       - uses: actions/checkout@v7
-      - name: Setup builds and starts it
-        run: scripts/local.sh setup
+      - name: Setup builds and starts it, in a folder with a space
+        run: |
+          echo "JOBHQ_LOCAL_HOME=$RUNNER_TEMP/My Folder/JobSearchHQ" >> "$GITHUB_ENV"
+          JOBHQ_LOCAL_HOME="$RUNNER_TEMP/My Folder/JobSearchHQ" scripts/local.sh setup
       - name: Healthy, on this computer only, and signs in through localhost
         run: |
           curl -fsS http://localhost:8000/healthz | grep '"ok":true'
