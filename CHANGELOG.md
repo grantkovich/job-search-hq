@@ -2,6 +2,10 @@
 
 Security fixes are listed here as well as in each release's notes, as [SECURITY.md](SECURITY.md) promises.
 
+## Unreleased
+
+- **Run it on your own computer:** Docker Desktop on Windows, Mac or Linux, at `http://localhost:8000`, with no server and no domain. `local.cmd` (Windows) and `scripts/local.sh` (Mac, Linux) set it up, start, stop, back up, restore, update and sign in to Claude. [local.md](docs/local.md) has every step.
+
 ## 0.1.0 (unreleased)
 
 The first public release.

@@ -1,0 +1,179 @@
+"""Job Search HQ on your own computer (docs/local.md): the app's local mode, the restore helper, the compose
+file, and scripts/local.sh's setup against a stand-in for Docker. CI runs the real thing in Docker too."""
+import json
+import os
+import shutil
+import stat
+import subprocess
+import sys
+from pathlib import Path
+
+import httpx
+import pytest
+import yaml
+from fastapi.testclient import TestClient
+
+from jobhq.config import load
+from jobhq.context import build
+
+from .conftest import FakeClaudeCode, make_env
+
+REPO = Path(__file__).resolve().parents[1]
+LOCAL = "http://localhost:8000"
+
+
+@pytest.fixture
+def local_client(tmp_path, runner, google):
+    cfg = load(make_env(tmp_path, JOBHQ_BASE_URL=LOCAL, JOBHQ_LOCAL="on"), scrub=False)
+    ctx = build(cfg, runner=runner, http=httpx.Client(transport=httpx.MockTransport(google.handler)),
+                push_sender=lambda *_: None, claude_code=FakeClaudeCode(tmp_path))
+    from jobhq.app import create_app
+    token, session = ctx.sessions.create("pytest", "127.0.0.1")
+    with TestClient(create_app(ctx, run_worker=False), base_url=LOCAL, follow_redirects=False) as c:
+        c.cookies.set("jobhq", token, domain="localhost.local")
+        c.headers.update({"X-CSRF-Token": session.csrf, "Origin": LOCAL, "Sec-Fetch-Site": "same-origin", "HX-Request": "true"})
+        yield c
+    ctx.db.close()
+
+
+@pytest.mark.parametrize("value, local", [(None, False), ("", False), ("on", True), ("1", True), ("off", False)])
+def test_local_mode_is_off_unless_asked_for(tmp_path, value, local):
+    extra = {} if value is None else {"JOBHQ_LOCAL": value}
+    assert load(make_env(tmp_path, **extra), scrub=False).local is local
+
+
+def test_local_pages_give_this_computers_commands(local_client):
+    settings = local_client.get("/settings").text
+    assert "local claude-login" in settings and "scripts/local.sh claude-login" in settings and "sudo jobsctl" not in settings
+    setup = local_client.get("/setup").text
+    assert "Running it on this computer" in setup and f"{LOCAL}/auth/callback" in setup
+    assert "Google Cloud free trial" not in setup and "move-to-free" not in setup and "LinkedIn Premium trial" in setup
+    r = local_client.post("/settings/claude", data={"mode": "claude_login"})
+    assert "on this computer" in json.loads(r.headers["hx-trigger"])["jobhq:error"]
+
+
+def test_local_sign_in_uses_plain_cookies_and_no_hsts(local_client):
+    r = local_client.get("/auth/google")
+    assert "redirect_uri=http%3A%2F%2Flocalhost%3A8000%2Fauth%2Fcallback" in r.headers["location"]
+    assert "Secure" not in r.headers["set-cookie"] and "strict-transport-security" not in r.headers
+
+
+def test_server_pages_are_unchanged(client):
+    assert "sudo jobsctl claude-login me" in client.get("/settings").text
+    setup = client.get("/setup").text
+    assert "Google Cloud free trial" in setup and "For whoever runs your server" in setup and "Running it on this computer" not in setup
+
+
+@pytest.mark.parametrize("local", [False, True])
+def test_forwarded_headers_are_trusted_only_behind_caddy(tmp_path, monkeypatch, local):
+    import uvicorn
+
+    from jobhq import cli
+    seen = {}
+    monkeypatch.setattr(uvicorn, "run", lambda app, **kw: seen.update(kw))
+    for key, value in make_env(tmp_path, **({"JOBHQ_LOCAL": "on", "JOBHQ_BASE_URL": LOCAL} if local else {})).items():
+        monkeypatch.setenv(key, value)
+    assert cli.main(["serve"]) == 0
+    assert seen["proxy_headers"] is (not local)
+
+
+def _restore_module():
+    sys.path.insert(0, str(REPO / "deploy" / "local"))
+    try:
+        import restore
+    finally:
+        sys.path.pop(0)
+    return restore
+
+
+def test_restore_swaps_in_the_backup_and_keeps_what_it_replaced(tmp_path):
+    restore = _restore_module()
+    data, backup = tmp_path / "data", tmp_path / "backup"
+    (data / "files").mkdir(parents=True)
+    (data / "app.db").write_text("current")
+    (data / "app.db-wal").write_text("wal")
+    (data / "work").mkdir()
+    (backup / "files").mkdir(parents=True)
+    (backup / "app.db").write_text("backed up")
+    (backup / "files" / "resume.pdf").write_text("pdf")
+    kept = restore.restore(data, backup)
+    assert (data / "app.db").read_text() == "backed up" and (data / "files" / "resume.pdf").read_text() == "pdf"
+    assert not (data / "app.db-wal").exists() and (data / "work").is_dir()  # the Claude sign-in in work/ stays
+    assert (kept / "app.db").read_text() == "current" and (kept / "app.db-wal").exists()
+
+
+def test_restore_refuses_a_folder_that_isnt_a_backup(tmp_path):
+    restore = _restore_module()
+    (tmp_path / "data").mkdir()
+    with pytest.raises(SystemExit, match="isn't a Job Search HQ backup"):
+        restore.restore(tmp_path / "data", tmp_path)
+
+
+def test_compose_keeps_the_copy_on_this_computer_and_hardened():
+    app = yaml.safe_load((REPO / "deploy/local/compose.yaml").read_text())["services"]["app"]
+    assert app["ports"] == ["127.0.0.1:8000:8000"]
+    assert app["read_only"] and app["cap_drop"] == ["ALL"] and "no-new-privileges:true" in app["security_opt"]
+    assert app["user"] == "10001:10001" and app["environment"]["JOBHQ_LOCAL"] == "on" and app["volumes"] == ["data:/data"]
+
+
+def test_line_ends_are_pinned_for_windows():
+    rules = (REPO / ".gitattributes").read_text()
+    assert "*.sh text eol=lf" in rules and "*.ps1 text eol=crlf" in rules and "*.cmd text eol=crlf" in rules
+    assert all(ord(ch) < 128 for ch in (REPO / "scripts/local.ps1").read_text())  # Windows PowerShell 5.1 misreads others
+
+
+# A stand-in for docker: every command works, and the app reports healthy at once.
+FAKE_DOCKER = """#!/bin/sh
+echo "$*" >> "$FAKE_DOCKER_LOG"
+case "$1" in
+  info) [ "$2" = --format ] && echo linux ;;
+  inspect) echo "running healthy" ;;
+esac
+exit 0
+"""
+
+
+@pytest.fixture
+def local_sh(tmp_path):
+    if not shutil.which("bash"):
+        pytest.skip("needs bash")
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    (bin_dir / "docker").write_text(FAKE_DOCKER)
+    (bin_dir / "docker").chmod(0o755)
+    folder = tmp_path / "My Folder" / "JobSearchHQ"  # a space, as in many home folders
+    env = {"PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}", "HOME": str(tmp_path), "JOBHQ_LOCAL_HOME": str(folder),
+           "FAKE_DOCKER_LOG": str(tmp_path / "docker.log"), "JOBHQ_GOOGLE_CLIENT_ID": "1234567890-abc.apps.googleusercontent.com",
+           "JOBHQ_GOOGLE_CLIENT_SECRET": "GOCSPX-test", "JOBHQ_OWNER_EMAIL": "pat@example.com", "JOBHQ_TIMEZONE": "America/Chicago"}
+
+    def run(*args, **extra):
+        return subprocess.run(["bash", str(REPO / "scripts/local.sh"), *args], env={**env, **extra}, capture_output=True, text=True,
+                              timeout=60, stdin=subprocess.DEVNULL)
+    run.folder, run.log = folder, tmp_path / "docker.log"
+    return run
+
+
+def _settings(folder: Path) -> dict:
+    return dict(line.split("=", 1) for line in (folder / "settings.env").read_text().splitlines() if line and not line.startswith("#"))
+
+
+def test_local_sh_setup_writes_private_settings_and_keeps_the_key(local_sh):
+    first = local_sh("setup")
+    assert first.returncode == 0, first.stderr
+    values = _settings(local_sh.folder)
+    assert values["JOBHQ_BASE_URL"] == LOCAL and values["JOBHQ_OWNER_EMAIL"] == "pat@example.com"
+    assert values["JOBHQ_IMAGE"].startswith("ghcr.io/") and len(values["JOBHQ_SECRET"]) == 43
+    assert stat.S_IMODE((local_sh.folder / "settings.env").stat().st_mode) == 0o600
+    load({**values, "JOBHQ_DATA_DIR": "/tmp"}, scrub=False)  # the app accepts what setup wrote
+    again = local_sh("setup", JOBHQ_OWNER_EMAIL="sam@example.com", JOBHQ_LOCAL_BUILD="1")
+    assert again.returncode == 0, again.stderr
+    after = _settings(local_sh.folder)
+    assert after["JOBHQ_SECRET"] == values["JOBHQ_SECRET"] and after["JOBHQ_OWNER_EMAIL"] == "sam@example.com"
+    assert after["JOBHQ_IMAGE"] == "" and "build -t job-search-hq:local" in local_sh.log.read_text()
+
+
+def test_local_sh_needs_setup_and_answers(local_sh):
+    assert "Run setup first" in local_sh("start").stderr
+    r = local_sh("setup", JOBHQ_GOOGLE_CLIENT_ID="")  # no answer on stdin: stops instead of looping
+    assert r.returncode != 0 and not (local_sh.folder / "settings.env").exists()
+    assert local_sh("help").returncode == 0 and local_sh("nonsense").returncode == 1

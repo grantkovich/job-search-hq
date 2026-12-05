@@ -1,0 +1,30 @@
+# Job Search HQ on your own computer: one copy, at http://localhost:8000 only.
+# Run it with scripts/local.sh (Mac, Linux) or local.cmd (Windows), never directly: they pass
+# --project-directory (your JobSearchHQ folder, which holds settings.env) and --env-file.
+# The same hardening as the server's copies (scripts/jobsctl), without Caddy: nothing else can reach it.
+name: jobhq-local
+services:
+  app:
+    image: ${JOBHQ_IMAGE:-job-search-hq:local}
+    pull_policy: missing
+    restart: unless-stopped  # comes back by itself when Docker starts, until you run stop
+    env_file: [settings.env]
+    environment:
+      JOBHQ_DATA_DIR: /data
+      JOBHQ_INSTANCE: me
+      JOBHQ_LOCAL: "on"
+      TZ: ${JOBHQ_TIMEZONE:-UTC}
+    ports: ["127.0.0.1:8000:8000"]  # this computer only: not your network, not the internet
+    # A Docker volume, not a folder on your disk: the database needs file locking that Windows and Mac shared
+    # folders don't give reliably, and the volume starts out owned by the app's own user. `backup` copies it out.
+    volumes: ["data:/data"]
+    read_only: true
+    tmpfs: ["/tmp:size=512m"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    user: "10001:10001"
+    mem_limit: 2g
+    pids_limit: 512
+    logging: {driver: json-file, options: {max-size: 10m, max-file: "3"}}
+volumes:
+  data: {}

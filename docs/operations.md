@@ -27,7 +27,7 @@ sudo jobsctl update                 # pulls that image instead of building
 sudo jobsctl update --version 0.2.0 # later: move to a newer release
 ```
 
-You can pin an exact build with `ghcr.io/grantkovich/job-search-hq@sha256:<digest>`; the release log prints it. `install.sh` sets the prebuilt image automatically when `deploy/release.env` names one.
+You can pin an exact build with `ghcr.io/grantkovich/job-search-hq@sha256:<digest>`; the release log prints it. `install.sh` sets the prebuilt image automatically when `deploy/release.env` names one. So do `local.cmd` and `scripts/local.sh` for copies on people's own computers ([local.md](local.md)), and their `update` moves to whatever it names, so only point it at a released, tested version.
 
 ## Backups
 

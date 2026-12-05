@@ -1,0 +1,6 @@
+# Git for Windows turns line ends into CRLF by default. Shell scripts break with CRLF (and run inside
+# Linux containers and VMs), and Windows PowerShell and cmd want CRLF, so each is pinned here.
+*.sh text eol=lf
+scripts/jobsctl text eol=lf
+*.ps1 text eol=crlf
+*.cmd text eol=crlf

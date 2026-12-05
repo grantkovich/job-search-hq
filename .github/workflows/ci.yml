@@ -29,7 +29,99 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
-      - run: sudo apt-get install -y -qq shellcheck && shellcheck -S warning -x scripts/install.sh scripts/bootstrap-vm.sh scripts/move-to-free.sh scripts/lib-gcp.sh
+      - run: sudo apt-get install -y -qq shellcheck && shellcheck -S warning -x scripts/install.sh scripts/bootstrap-vm.sh scripts/move-to-free.sh scripts/lib-gcp.sh scripts/local.sh
+  local-linux:
+    # docs/local.md on a fresh Linux machine with Docker: setup with fake Google answers, then everything a person runs.
+    runs-on: ubuntu-24.04
+    env:
+      JOBHQ_LOCAL_HOME: ${{ runner.temp }}/My Folder/JobSearchHQ
+      JOBHQ_LOCAL_BUILD: "1"
+      JOBHQ_GOOGLE_CLIENT_ID: 1234567890-ci.apps.googleusercontent.com
+      JOBHQ_GOOGLE_CLIENT_SECRET: GOCSPX-not-a-real-secret
+      JOBHQ_OWNER_EMAIL: pat@example.com
+      JOBHQ_TIMEZONE: America/Chicago
+    steps:
+      - uses: actions/checkout@v7
+      - name: Setup builds and starts it
+        run: scripts/local.sh setup
+      - name: Healthy, on this computer only, and signs in through localhost
+        run: |
+          curl -fsS http://localhost:8000/healthz | grep '"ok":true'
+          curl -s -o /dev/null -D - http://localhost:8000/auth/google | tee headers.txt | grep -i '^location: https://accounts.google.com/'
+          grep -q 'redirect_uri=http%3A%2F%2Flocalhost%3A8000%2Fauth%2Fcallback' headers.txt
+          if grep -qi 'strict-transport-security' headers.txt; then exit 1; fi
+          docker port jobhq-local-app-1 8000 | grep -qx '127.0.0.1:8000'
+          scripts/local.sh status | grep 'OK: me at http://localhost:8000'
+          (docker exec jobhq-local-app-1 python -m jobhq.cli claude-status || true) | grep 'not signed in'  # Claude Code runs in the container
+      - name: Setup again keeps the key
+        run: |
+          before=$(grep '^JOBHQ_SECRET=' "$JOBHQ_LOCAL_HOME/settings.env")
+          scripts/local.sh setup
+          [ "$before" = "$(grep '^JOBHQ_SECRET=' "$JOBHQ_LOCAL_HOME/settings.env")" ]
+      - name: Backup and restore
+        run: |
+          scripts/local.sh backup
+          backup=$(ls -d "$JOBHQ_LOCAL_HOME"/backups/* | tail -1)
+          test -f "$backup/app.db" && test -f "$backup/settings.env"
+          scripts/local.sh restore "$backup"
+          curl -fsS http://localhost:8000/healthz
+      - name: Stop, start, uninstall
+        run: |
+          scripts/local.sh stop
+          if curl -fsS http://localhost:8000/healthz; then echo 'still running after stop'; exit 1; fi
+          scripts/local.sh start
+          echo delete | scripts/local.sh uninstall
+          if docker volume inspect jobhq-local_data; then echo 'the data volume is still there'; exit 1; fi
+      - if: failure()
+        run: docker logs jobhq-local-app-1 || true
+  local-windows:
+    # Windows runners can't run Linux containers, so this checks everything before Docker: the script parses
+    # in Windows PowerShell 5.1, local.cmd runs it, and setup writes the settings file the app reads.
+    runs-on: windows-latest
+    env:
+      JOBHQ_GOOGLE_CLIENT_ID: 1234567890-ci.apps.googleusercontent.com
+      JOBHQ_GOOGLE_CLIENT_SECRET: GOCSPX-not-a-real-secret
+      JOBHQ_OWNER_EMAIL: pat@example.com
+      JOBHQ_TIMEZONE: America/Chicago
+    steps:
+      - uses: actions/checkout@v7
+      - name: Parses in Windows PowerShell 5.1, with Windows line ends
+        shell: powershell
+        run: |
+          $errors = $null
+          [System.Management.Automation.Language.Parser]::ParseFile("$PWD\scripts\local.ps1", [ref]$null, [ref]$errors) | Out-Null
+          if ($errors) { $errors; exit 1 }
+          if ((Get-Content -Raw scripts\local.ps1) -notmatch "`r`n") { "local.ps1 should have CRLF line ends"; exit 1 }
+          if ((Get-Content -Raw local.cmd) -notmatch "`r`n") { "local.cmd should have CRLF line ends"; exit 1 }
+      - name: No script analyzer errors
+        shell: pwsh
+        run: Invoke-ScriptAnalyzer -Path scripts/local.ps1 -Severity Error -EnableExit
+      - name: local.cmd runs it, and setup writes the settings
+        shell: powershell
+        run: |
+          $env:JOBHQ_LOCAL_HOME = "$env:RUNNER_TEMP\My Folder\JobSearchHQ"
+          cmd /c "local.cmd help"
+          if ($LASTEXITCODE -ne 0) { "help failed"; exit 1 }
+          cmd /c "local.cmd nonsense"
+          if ($LASTEXITCODE -ne 1) { "an unknown command should fail"; exit 1 }
+          cmd /c "local.cmd start" | Out-Null
+          if ($LASTEXITCODE -ne 1) { "start before setup should fail"; exit 1 }
+          # Docker here runs Windows containers only, so setup saves the settings, then stops at the Docker check.
+          $out = cmd /c "local.cmd setup 2>&1" | Out-String
+          $out
+          if ($LASTEXITCODE -ne 1 -or $out -notmatch "Linux containers|isn't running") { "setup should stop at the Docker check"; exit 1 }
+          $file = "$env:JOBHQ_LOCAL_HOME\settings.env"
+          $bytes = [IO.File]::ReadAllBytes($file)
+          if ($bytes[0] -eq 0xEF -or [Text.Encoding]::ASCII.GetString($bytes).Contains("`r")) { "settings.env should be UTF-8 without BOM, LF line ends"; exit 1 }
+          $text = Get-Content -Raw $file
+          foreach ($want in "JOBHQ_BASE_URL=http://localhost:8000", "JOBHQ_OWNER_EMAIL=pat@example.com", "JOBHQ_TIMEZONE=America/Chicago", "JOBHQ_IMAGE=ghcr.io/") {
+            if (-not $text.Contains($want)) { "settings.env is missing $want"; exit 1 }
+          }
+          $key = [regex]::Match($text, "(?m)^JOBHQ_SECRET=([A-Za-z0-9_-]{43})$").Groups[1].Value
+          if (-not $key) { "no 32-byte key"; exit 1 }
+          cmd /c "local.cmd setup" | Out-Null
+          if (-not (Get-Content -Raw $file).Contains("JOBHQ_SECRET=$key")) { "setup again should keep the key"; exit 1 }
+          exit 0
   image:
     runs-on: ubuntu-24.04
     needs: test

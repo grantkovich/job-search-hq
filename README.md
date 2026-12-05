@@ -15,6 +15,8 @@ git clone https://github.com/grantkovich/job-search-hq.git && cd job-search-hq &
 ```
 Paste that into [Google Cloud Shell](https://shell.cloud.google.com) from a Windows PC, Mac or Chromebook, and answer its questions. [docs/devices.md](docs/devices.md) shows the keys and windows for each device.
 
+**Or run it on your own computer,** with no server and no domain: Docker Desktop on Windows, Mac or Linux, at `http://localhost:8000`. [docs/local.md](docs/local.md) has every step.
+
 ## Highlights
 
 - **Honest drafts:** every resume line must cite a fact from your profile, a check blocks tools you've marked as never used, and a second AI pass compares each claim with its facts. Page count and readability by applicant tracking systems are checked too.
@@ -40,6 +42,18 @@ It runs Claude Code. It isn't made or endorsed by Anthropic, Google or LinkedIn.
 
 New to this? Start with **[docs/start-here.md](docs/start-here.md)**. It explains what you need, who does what, and every term, in plain language. You don't need to be technical, and the person searching only ever needs a browser.
 
+First choose where it runs:
+
+| | Your own computer | A cloud server |
+|---|---|---|
+| **Guide** | [docs/local.md](docs/local.md) | the steps below |
+| **For** | One person, on one Windows PC, Mac or Linux computer | One or more people, on any device, including phones |
+| **Works** | While that computer is on and Docker Desktop is running | All the time |
+| **Costs** | Nothing beyond Claude: no server, no domain | A Google Cloud trial, then about $5 a month, plus a domain if you want one |
+| **You install** | Docker Desktop and Git | Nothing: it runs in Google's browser terminal |
+
+**On a cloud server:**
+
 1. **The cheap path:** read [docs/cheap.md](docs/cheap.md) for which trials to start and when.
 2. **Your device:** [docs/devices.md](docs/devices.md) has the steps for Windows, Mac, Chromebook, iPhone and Android, for both the setup and daily use.
 3. **The install:** follow [docs/install.md](docs/install.md). You paste one line into Cloud Shell, Google's terminal in the browser, and it creates the server and walks you through Google sign-in and Claude. Plan on about 90 minutes the first time.
@@ -48,7 +62,7 @@ New to this? Start with **[docs/start-here.md](docs/start-here.md)**. It explain
 ## How it's built
 
 - **App:** Python (FastAPI, htmx, SQLite). Claude runs through the Claude Agent SDK, using an Anthropic API key or the person's own Claude Pro or Max plan signed in to Claude Code itself.
-- **Server:** Docker Compose with Caddy for automatic HTTPS, on a single small VM.
+- **Server:** Docker Compose with Caddy for automatic HTTPS, on a single small VM. On your own computer, the same image runs under Docker Desktop at `http://localhost:8000`, without Caddy ([docs/local.md](docs/local.md)).
 - **Details:** see [docs/design.md](docs/design.md) for the design, [docs/security.md](docs/security.md) for the security model and its limits, and [docs/operations.md](docs/operations.md) for running the server.
 
 ## Development
@@ -69,7 +83,7 @@ More test layers, each skipped unless switched on:
 | Docker stack | `python scripts/dev/stack_up.py up`, then `JOBHQ_STACK_ROOT=.e2e-root pytest tests/stack/test_docker_stack.py` | Caddy with HTTPS, two copies, container hardening, isolation, PDF, Claude CLI and voice inside the read-only container, restart |
 | Cloud | `JOBHQ_CLOUD_VM="name zone project" JOBHQ_CLOUD_HOSTS="a.host b.host" pytest tests/stack/test_cloud.py` | A real install.sh server: trusted certificate, open ports, VM hardening, metadata block, backups |
 
-Run locally without Google by testing through `pytest`. A local run needs a real Google OAuth client with `http://localhost:8000/auth/callback` as a redirect URI and `JOBHQ_BASE_URL=http://localhost:8000`.
+Run locally without Google by testing through `pytest`. A local run needs a real Google OAuth client with `http://localhost:8000/auth/callback` as a redirect URI: `scripts/local.sh setup` with `JOBHQ_LOCAL_BUILD=1` builds and runs this folder's code that way ([docs/local.md](docs/local.md)).
 
 ## Credits
 

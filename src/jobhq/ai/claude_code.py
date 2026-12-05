@@ -5,7 +5,8 @@ or pass along Claude.ai credentials, but they do allow a person to sign in to th
 Claude Code with their own plan. So this app never sees a Claude.ai token:
 
 - Signing in happens in a terminal, through Claude Code's own flow: `jobsctl claude-login NAME`
-  on the server runs `claude auth login --claudeai` inside that person's copy.
+  on the server (or `local claude-login` on your own computer) runs `claude auth login --claudeai`
+  inside that person's copy.
 - Claude Code keeps its own credentials in its config folder under /data/work/claude-home.
 - The app only asks Claude Code `auth status` (signed in or not, and how) and can run `auth logout`.
 """

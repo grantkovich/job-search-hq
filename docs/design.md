@@ -18,6 +18,7 @@ Job Search HQ began as a personal Claude Code setup: a repository of CSVs and sk
 | Server sizes | trial (e2-medium) and forever free (e2-micro, standard disk, free regions only, swap, voice off, one AI run at a time) | The free tier's limits; `move-to-free.sh` moves between them with export and import |
 | Address | Free `NAME.<ip>.sslip.io` by default; own domain optional | Real HTTPS without buying a domain |
 | Images | Built on the server by default; prebuilt multi-arch images on ghcr.io per release, pinned by version or digest | Faster installs, and the e2-micro shouldn't have to build |
+| Your own computer | `scripts/local.sh` and `local.cmd` run the same image under Docker Desktop at `http://localhost:8000`, one copy, no Caddy, data in a Docker volume, `JOBHQ_LOCAL=on` | No server or domain to pay for; a Docker volume because SQLite's locking isn't reliable on Windows and Mac shared folders |
 | LinkedIn | No API, no scraping. Outreach drafts messages the person sends themselves | Makes a Premium trial useful without breaking LinkedIn's terms |
 
 ## Layout
