@@ -2,6 +2,11 @@
 
 Security fixes are listed here as well as in each release's notes, as [SECURITY.md](SECURITY.md) promises.
 
+## Unreleased
+
+- **Claude or ChatGPT:** every copy, on a server or your own computer, can use Claude or the person's own ChatGPT Plus or Pro plan, and switch in Settings. ChatGPT runs through OpenAI's Codex in a separate, locked-down container per person that holds only their sign-in, and they sign in themselves from Settings with OpenAI's device sign-in. Existing server copies get their Codex container on the next update. Servers set up before this release run an older `jobsctl` that can't install itself, so update them once with `sudo git -C /srv/jobhq/repo pull --ff-only && sudo install -m 0755 /srv/jobhq/repo/scripts/jobsctl /usr/local/bin/jobsctl && sudo jobsctl update`; from then on, `sudo jobsctl update` installs the new `jobsctl` by itself. On your own computer, run `update`, then `start` once. `add-user --no-chatgpt` leaves it out. See [security.md](docs/security.md#known-limits) first: OpenAI hasn't confirmed this use of a plan.
+- **Test the AI:** the Settings button that was **Test Claude** checks whichever AI is chosen.
+
 ## 0.2.0 (2026-12-05)
 
 - **Run it on your own computer:** Docker Desktop on Windows, Mac or Linux, at `http://localhost:8000`, with no server and no domain. `local.cmd` (Windows) and `scripts/local.sh` (Mac, Linux) set it up, start, stop, back up, restore, update and sign in to Claude. [local.md](docs/local.md) has every step.

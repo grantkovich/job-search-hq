@@ -77,7 +77,7 @@ If your screen is small, tabs work too. Just switch with the keys above.
    Type the number and press **Enter**. The number in brackets is the suggested answer: press **Enter** alone to accept it. If an answer doesn't fit, the setup says why and asks again.
 3. **When the setup prints a link,** hold **Ctrl** (or **⌘ Command**) and click it to open it in a new tab. When it says **Press Enter when…** (for example "Press Enter when Part 1 is done"), finish that step in the other tab, then come back and press **Enter**.
 4. **When it asks for the Client secret,** paste it and press **Enter**. **Nothing appears as you paste.** That's on purpose, so nobody can read it over your shoulder. Paste once only, then press **Enter**. If the paste looks wrong, for example pasted twice, the setup says so and asks again.
-5. **The long wait** comes right after the Client secret: "Building and starting …'s copy" takes 10 to 25 minutes with nothing changing on screen. Don't press anything until it moves on to `7/7  Claude`.
+5. **The long wait** comes right after the Client secret: "Building and starting …'s copy" takes 10 to 25 minutes with nothing changing on screen. Don't press anything until it moves on to `7/7  Claude or ChatGPT`.
 6. **When it signs in to Claude Code** (if you chose a Claude plan), it prints a long link. Select all of it with the mouse (it may wrap onto several lines) and copy it, open it in a new tab, sign in to the job seeker's own Claude account, and copy the code it shows. Back in Cloud Shell, paste the code and press **Enter**.
 7. **At the end** it prints "Done. Next:" and the web address. Open it in a new tab and choose **Sign in with Google**.
 

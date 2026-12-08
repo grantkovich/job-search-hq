@@ -17,6 +17,7 @@ $Help = @'
   .\local restore FOLDER  put a backup back
   .\local update          back up, get the latest version, restart
   .\local claude-login    sign in to Claude Code with your own Claude plan
+  .\local chatgpt-login   sign in to Codex with your own ChatGPT plan (or do it in Settings)
   .\local uninstall       remove the app and its data from Docker (keeps your JobSearchHQ folder)
 '@
 
@@ -66,7 +67,10 @@ function Write-Settings($Values) {
     Move-Item -LiteralPath $tmp -Destination $Settings -Force
 }
 
-function Invoke-Compose { & docker compose --project-directory $Folder --env-file $Settings -f $Compose @args }
+function Invoke-Compose {
+    $env:JOBHQ_REPO = $Repo  # where compose.yaml finds deploy\codex to build the Codex container
+    & docker compose --project-directory $Folder --env-file $Settings -f $Compose -f (Join-Path $Repo 'deploy\local\codex.yaml') @args
+}
 
 function Get-Image {
     $image = Get-Setting 'JOBHQ_IMAGE'
@@ -93,7 +97,12 @@ function Assert-Docker {
     }
 }
 
-function Assert-Setup { if (-not (Test-Path -LiteralPath $Settings)) { Stop-WithMessage 'Run setup first:  .\local setup' } }
+function Assert-Setup {
+    if (-not (Test-Path -LiteralPath $Settings)) { Stop-WithMessage 'Run setup first:  .\local setup' }
+    # Copies set up before ChatGPT plans get the token between the app and its Codex container now.
+    $values = Read-Settings
+    if (-not $values['JOBHQ_CODEX_TOKEN']) { $values['JOBHQ_CODEX_TOKEN'] = New-Key; Write-Settings $values }
+}
 
 # The released image from deploy\release.env, or '' to build from this folder instead.
 function Get-ReleaseImage {
@@ -113,7 +122,7 @@ function Get-App {
         Assert-Ok "The build didn't finish. The lines above say why. Check your internet connection, then try again."
     } else {
         Say "Downloading the app ($(Get-Setting 'JOBHQ_IMAGE')). The first time takes a few minutes."
-        Invoke-Compose pull
+        Invoke-Compose pull --ignore-buildable
         Assert-Ok "The download didn't finish. Check your internet connection, then try again."
     }
 }
@@ -224,11 +233,13 @@ function Invoke-Setup {
     }
     $key = $old['JOBHQ_SECRET']  # the key to your data: made once, never changed by setup
     if (-not $key) { $key = New-Key }
+    $codex = $old['JOBHQ_CODEX_TOKEN']
+    if (-not $codex) { $codex = New-Key }
 
     Write-Settings ([ordered]@{
         JOBHQ_OWNER_EMAIL = $email; JOBHQ_BASE_URL = $Url; JOBHQ_GOOGLE_CLIENT_ID = $clientId
         JOBHQ_GOOGLE_CLIENT_SECRET = $secret; JOBHQ_SECRET = $key; JOBHQ_TIMEZONE = $tz; JOBHQ_VOICE = 'on'
-        JOBHQ_IMAGE = (Get-ReleaseImage)
+        JOBHQ_IMAGE = (Get-ReleaseImage); JOBHQ_CODEX_TOKEN = $codex
     })
     $secret = $null
     Write-Host 'Saved.'
@@ -237,7 +248,7 @@ function Invoke-Setup {
     Start-App
     Write-Host 'Next:'
     Write-Host "  1. Open $Url and choose 'Sign in with Google', with $email."
-    Write-Host '  2. To use your Claude plan, run:  .\local claude-login'
+    Write-Host '  2. In Settings, pick Claude or ChatGPT. A ChatGPT plan signs in right there; for a Claude plan, run:  .\local claude-login'
     Write-Host '  3. Work down the Setup page in the app.'
 }
 
@@ -345,6 +356,13 @@ switch ($Command) {
         if (-not (Test-Running)) { Stop-WithMessage 'Start it first:  .\local start' }
         Invoke-Compose exec app python -m jobhq.cli claude-login
     }
+    'chatgpt-login' {
+        Assert-Setup; Assert-Docker
+        if (-not (Test-Running)) { Stop-WithMessage 'Start it first:  .\local start' }
+        Write-Host 'Codex shows a web address and a one-time code: open it, sign in to your own ChatGPT account and enter the code.'
+        Write-Host "Then, in Settings, choose 'My own ChatGPT plan' and Save."
+        Invoke-Compose exec codex codex login --device-auth
+    }
     'uninstall' { Invoke-Uninstall }
     default {
         Write-Host 'Job Search HQ on this computer. Type these in PowerShell, in the job-search-hq folder:'
@@ -353,5 +371,5 @@ switch ($Command) {
     }
 }
 # Failures above already exited 1. These pass on the exit code of what they ran.
-if ($Command -in 'status', 'logs', 'claude-login') { exit $LASTEXITCODE }
+if ($Command -in 'status', 'logs', 'claude-login', 'chatgpt-login') { exit $LASTEXITCODE }
 exit 0

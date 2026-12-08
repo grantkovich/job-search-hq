@@ -8,11 +8,12 @@
 </ul>
 
 <section class="card" id="claude">
-  <h2>1. Connect Claude</h2>
-  <p>Claude does the reading, scoring and writing. Use either:</p>
+  <h2>1. Connect Claude or ChatGPT</h2>
+  <p>The AI does the reading, scoring and writing. Use one of these:</p>
   <ul>
     <li><strong>Your own Claude Pro or Max plan</strong> (Pro is $20 a month). {% if ctx.config.local %}Your plan is signed in once on this computer, through Claude's own sign-in screen (see the end of this page).{% else %}Your plan is signed in once on the server, through Claude's own sign-in screen; whoever runs your server does this with you (see the end of this page).{% endif %} Job Search HQ never sees your Claude password or token. Then choose it in <a href="/settings#claude">Settings</a>.</li>
     <li><strong>An Anthropic API key</strong> (pay per use). Create one at <a href="https://console.anthropic.com/settings/keys" target="_blank" rel="noopener noreferrer">console.anthropic.com → API keys</a>, add a few dollars of credit, and paste it in <a href="/settings#claude">Settings</a>. Settings has a monthly cap.</li>
+    {% if ctx.codex %}<li><strong>Your own ChatGPT Plus or Pro plan</strong> (Plus is $20 a month). In <a href="/settings#claude">Settings</a>, choose <strong>Sign in with ChatGPT</strong>, then sign in to your own ChatGPT account and enter the code it shows. Job Search HQ never sees your ChatGPT password or token.</li>{% endif %}
   </ul>
 </section>
 

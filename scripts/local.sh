@@ -8,6 +8,7 @@
 #   scripts/local.sh restore FOLDER  put a backup back
 #   scripts/local.sh update          back up, get the latest version, restart
 #   scripts/local.sh claude-login    sign in to Claude Code with your own Claude plan
+#   scripts/local.sh chatgpt-login   sign in to Codex with your own ChatGPT plan (or do it in Settings)
 #   scripts/local.sh uninstall       remove the app and its data from Docker (keeps ~/JobSearchHQ)
 #
 # Settings live in ~/JobSearchHQ/settings.env (or $JOBHQ_LOCAL_HOME), readable only by you.
@@ -28,7 +29,9 @@ ME="scripts/local.sh"
 
 die() { printf '\n%s\n' "$*" >&2; exit 1; }
 get() { [ -f "$SETTINGS" ] && sed -n "s/^$1=//p" "$SETTINGS" | tail -1 || true; }
-dc() { docker compose --project-directory "$FOLDER" --env-file "$SETTINGS" -f "$REPO/deploy/local/compose.yaml" "$@"; }
+dc() { JOBHQ_REPO="$REPO" docker compose --project-directory "$FOLDER" --env-file "$SETTINGS" -f "$REPO/deploy/local/compose.yaml" \
+  -f "$REPO/deploy/local/codex.yaml" "$@"; }
+new_key() { head -c 32 /dev/urandom | base64 | tr '+/' '-_' | tr -d '=\n'; }
 image() { local i; i=$(get JOBHQ_IMAGE); printf '%s' "${i:-$BUILT}"; }
 running() { [ -n "$(dc ps -q --status running app 2>/dev/null)" ]; }
 
@@ -37,7 +40,11 @@ need_docker() {
   docker info >/dev/null 2>&1 || die "Docker isn't running. Open Docker Desktop (on Linux: sudo systemctl start docker), wait a minute, then try again."
   docker compose version >/dev/null 2>&1 || die "Docker Compose is missing. Install Docker Desktop, or the docker-compose-plugin package on Linux."
 }
-need_setup() { [ -f "$SETTINGS" ] || die "Run setup first:  $ME setup"; }
+need_setup() {
+  [ -f "$SETTINGS" ] || die "Run setup first:  $ME setup"
+  # Copies set up before ChatGPT plans get the token between the app and its Codex container now.
+  [ -n "$(get JOBHQ_CODEX_TOKEN)" ] || (umask 077; printf 'JOBHQ_CODEX_TOKEN=%s\n' "$(new_key)" >> "$SETTINGS")
+}
 
 # The released image from deploy/release.env, or nothing to build from this folder instead.
 release_image() {
@@ -53,7 +60,7 @@ fetch_image() {
     docker build -t "$BUILT" -f "$REPO/deploy/Dockerfile" "$REPO"
   else
     say "Downloading the app ($(get JOBHQ_IMAGE)). The first time takes a few minutes."
-    dc pull
+    dc pull --ignore-buildable
   fi
 }
 
@@ -105,7 +112,9 @@ EOF
     else pick_timezone; tz=$TZ_NAME; fi
   fi
   key=$(get JOBHQ_SECRET)  # the key to your data: made once, never changed by setup
-  [ -n "$key" ] || key=$(head -c 32 /dev/urandom | base64 | tr '+/' '-_' | tr -d '=\n')
+  [ -n "$key" ] || key=$(new_key)
+  codex=$(get JOBHQ_CODEX_TOKEN)
+  [ -n "$codex" ] || codex=$(new_key)
   img=$(release_image)
   (umask 077; cat > "$SETTINGS.tmp" <<EOF
 # Job Search HQ on this computer. Written by $ME setup. Keep this file private:
@@ -118,6 +127,7 @@ JOBHQ_SECRET=$key
 JOBHQ_TIMEZONE=$tz
 JOBHQ_VOICE=on
 JOBHQ_IMAGE=$img
+JOBHQ_CODEX_TOKEN=$codex
 EOF
   )
   mv "$SETTINGS.tmp" "$SETTINGS"
@@ -130,7 +140,7 @@ EOF
   cat >&2 <<EOF
 Next:
   1. Open $URL and choose "Sign in with Google", with $email.
-  2. To use your Claude plan, run:  $ME claude-login
+  2. In Settings, pick Claude or ChatGPT. A ChatGPT plan signs in right there; for a Claude plan, run:  $ME claude-login
   3. Work down the Setup page in the app.
 EOF
 }
@@ -201,7 +211,7 @@ cmd_update() {
   local img
   img=$(release_image)
   (umask 077; sed "s|^JOBHQ_IMAGE=.*|JOBHQ_IMAGE=$img|" "$SETTINGS" > "$SETTINGS.tmp") && mv "$SETTINGS.tmp" "$SETTINGS"
-  if [ -z "$img" ]; then fetch_image; else dc pull; fi
+  if [ -z "$img" ]; then fetch_image; else dc pull --ignore-buildable; fi
   dc up -d
   wait_ready
   docker image prune -f >/dev/null 2>&1 || true
@@ -228,6 +238,10 @@ case "${1:-help}" in
   restore) cmd_restore "${2:-}" ;;
   update) cmd_update ;;
   claude-login) need_setup; need_docker; running || die "Start it first:  $ME start"; dc exec app python -m jobhq.cli claude-login ;;
+  chatgpt-login) need_setup; need_docker; running || die "Start it first:  $ME start"
+    echo "Codex shows a web address and a one-time code: open it, sign in to your own ChatGPT account and enter the code." >&2
+    echo "Then, in Settings, choose \"My own ChatGPT plan\" and Save." >&2
+    dc exec codex codex login --device-auth ;;
   uninstall) cmd_uninstall ;;
-  *) sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//'; [ "${1:-help}" = help ] ;;
+  *) sed -n '2,14p' "$0" | sed 's/^# \{0,1\}//'; [ "${1:-help}" = help ] ;;
 esac

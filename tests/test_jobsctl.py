@@ -162,3 +162,83 @@ def test_safe_extract_refuses_tricks(jobsctl, tmp_path, members):
     with pytest.raises(SystemExit):
         jobsctl.safe_extract(_tar(tmp_path, members), tmp_path / "out")
     assert not (tmp_path / "escape").exists()
+
+
+def test_every_copy_gets_a_codex_container_unless_turned_off(jobsctl):
+    setup_two(jobsctl)
+    env = jobsctl.read_env(jobsctl.INSTANCES / "pat.env")
+    jobsctl.write_env(jobsctl.INSTANCES / "pat.env", {**env, "JOBHQ_CODEX": "off"})
+    jobsctl.render()  # sam was made before ChatGPT plans: no JOBHQ_CODEX and no token yet
+    doc = json.loads(jobsctl.COMPOSE.read_text().split("\n", 1)[1])
+    services = doc["services"]
+    assert "codex-pat" not in services and "JOBHQ_CODEX_URL" not in services["app-pat"]["environment"]
+    codex = services["codex-sam"]
+    assert services["app-sam"]["environment"]["JOBHQ_CODEX_URL"] == "http://codex-sam:8080"
+    assert codex["networks"] == ["net_sam"] and "ports" not in codex
+    assert codex["env_file"] == ["./codex/sam.env"]  # not vm.env or the app's own secrets
+    assert codex["volumes"] == ["codex_sam:/codex"] and "codex_sam" in doc["volumes"]
+    assert codex["read_only"] and codex["cap_drop"] == ["ALL"] and codex["user"] == "10002:10002"
+    token = jobsctl.read_env(jobsctl.INSTANCES / "sam.env")["JOBHQ_CODEX_TOKEN"]  # made once and kept
+    assert len(token) >= 32
+    token_file = jobsctl.CODEX / "sam.env"
+    assert jobsctl.read_env(token_file) == {"JOBHQ_CODEX_TOKEN": token} and oct(token_file.stat().st_mode & 0o777) == "0o600"
+    jobsctl.render()
+    assert jobsctl.read_env(jobsctl.INSTANCES / "sam.env")["JOBHQ_CODEX_TOKEN"] == token
+
+
+def test_add_user_chatgpt_is_on_unless_asked(jobsctl, monkeypatch):
+    import argparse
+    monkeypatch.setattr(jobsctl.os, "geteuid", lambda: 0)
+    monkeypatch.setattr(jobsctl.os, "chown", lambda *a: None)
+    monkeypatch.setattr(jobsctl, "apply", lambda: None)
+    setup_two(jobsctl)
+    for name, off in (("kim", False), ("lee", True)):
+        jobsctl.cmd_add_user(argparse.Namespace(name=name, email=f"{name}@example.com", timezone="America/New_York", no_voice=False,
+                                                voice=False, address=None, no_chatgpt=off))
+    kim, lee = (jobsctl.read_env(jobsctl.INSTANCES / f"{n}.env") for n in ("kim", "lee"))
+    assert kim["JOBHQ_CODEX"] == "on" and len(kim["JOBHQ_CODEX_TOKEN"]) >= 32
+    assert lee["JOBHQ_CODEX"] == "off" and "JOBHQ_CODEX_TOKEN" not in lee
+
+
+@pytest.mark.parametrize("chatgpt", [False, True])
+def test_remove_user_stops_the_right_containers_and_drops_the_chatgpt_sign_in(jobsctl, monkeypatch, chatgpt):
+    import argparse
+    monkeypatch.setattr(jobsctl.os, "geteuid", lambda: 0)
+    setup_two(jobsctl)
+    env = jobsctl.read_env(jobsctl.INSTANCES / "sam.env")
+    jobsctl.write_env(jobsctl.INSTANCES / "sam.env", {**env, "JOBHQ_CODEX": "on" if chatgpt else "off"})
+    jobsctl.render()
+    seen = []
+    monkeypatch.setattr(jobsctl, "cmd_backup", lambda a: None)
+    monkeypatch.setattr(jobsctl, "compose", lambda *a, **k: seen.append(("compose", *a)))
+    monkeypatch.setattr(jobsctl, "run", lambda cmd, **k: seen.append(tuple(cmd)))
+    monkeypatch.setattr(jobsctl, "apply", lambda: None)
+    jobsctl.cmd_remove_user(argparse.Namespace(name="sam", delete_data=False))
+    rm = next(s for s in seen if s[:2] == ("compose", "rm"))
+    assert rm == ("compose", "rm", "-sf", "app-sam", *(["codex-sam"] if chatgpt else []))  # compose refuses unknown services
+    assert ("docker", "volume", "rm", "-f", "jobhq_codex_sam") in seen
+    assert not (jobsctl.CODEX / "sam.env").exists()
+
+
+def test_update_installs_the_new_jobsctl_and_lets_it_finish(jobsctl, monkeypatch, tmp_path):
+    import argparse
+    monkeypatch.setattr(jobsctl.os, "geteuid", lambda: 0)
+    installed = tmp_path / "bin" / "jobsctl"
+    installed.parent.mkdir()
+    installed.write_text("old jobsctl")
+    (jobsctl.REPO / ".git").mkdir(parents=True)
+    (jobsctl.REPO / "scripts").mkdir()
+    (jobsctl.REPO / "scripts" / "jobsctl").write_text("new jobsctl")
+    seen = []
+    monkeypatch.setattr(jobsctl, "__file__", str(installed))
+    monkeypatch.setattr(jobsctl, "cmd_backup", lambda a: None)
+    monkeypatch.setattr(jobsctl, "run", lambda cmd, **k: seen.append(cmd))
+    monkeypatch.setattr(jobsctl, "compose", lambda *a, **k: seen.append(a))
+    monkeypatch.setattr(jobsctl, "apply", lambda: seen.append("apply"))
+    monkeypatch.setattr(jobsctl.os, "execv", lambda path, argv: seen.append(("execv", argv[1:])))
+    jobsctl.cmd_update(argparse.Namespace(ref=None, version=None, finish=False))
+    assert installed.read_text() == "new jobsctl"
+    assert ("execv", [str(installed), "update", "--finish"]) in seen
+    seen.clear()
+    jobsctl.cmd_update(argparse.Namespace(ref=None, version=None, finish=True))  # the new one: no second backup or pull
+    assert "apply" in seen and not any(isinstance(c, list) and "git" in c for c in seen)

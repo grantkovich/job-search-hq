@@ -13,7 +13,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-SECRET_VARS = ("JOBHQ_SECRET", "JOBHQ_SECRET_OLD", "JOBHQ_GOOGLE_CLIENT_SECRET")
+SECRET_VARS = ("JOBHQ_SECRET", "JOBHQ_SECRET_OLD", "JOBHQ_GOOGLE_CLIENT_SECRET", "JOBHQ_CODEX_TOKEN")
 EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 
 
@@ -35,6 +35,8 @@ class Config:
     instance_name: str = "me"
     ai_parallel: int = 2
     workers: int = 2
+    codex_url: str = ""  # this copy's Codex container, for a ChatGPT plan (deploy/codex); empty when it has none
+    codex_token: str = field(default="", repr=False)
     local: bool = False  # one person's copy on their own computer (docs/local.md): no Caddy in front, set up with scripts/local.*
 
     @property
@@ -116,6 +118,11 @@ def load(env: dict[str, str] | None = None, scrub: bool = True) -> Config:
         raise ConfigError(f"JOBHQ_TIMEZONE '{tz}' isn't a known time zone, for example America/Chicago.") from exc
 
     old = (source.get("JOBHQ_SECRET_OLD") or "").strip()
+    codex_url = (source.get("JOBHQ_CODEX_URL") or "").strip().rstrip("/")
+    codex_token = (source.get("JOBHQ_CODEX_TOKEN") or "").strip()
+    if codex_url and (not re.fullmatch(r"http://codex(-[a-z0-9-]{1,21})?:[0-9]{2,5}", codex_url) or len(codex_token) < 32):
+        raise ConfigError("JOBHQ_CODEX_URL must be http://codex-NAME:8080 (or http://codex:8080 on your own computer), "
+                          "with a JOBHQ_CODEX_TOKEN of 32 or more characters.")
     config = Config(
         owner_email=owner,
         base_url=base_url,
@@ -129,6 +136,8 @@ def load(env: dict[str, str] | None = None, scrub: bool = True) -> Config:
         instance_name=(source.get("JOBHQ_INSTANCE") or "me").strip(),
         ai_parallel=_small_int(source.get("JOBHQ_AI_PARALLEL"), 2),
         workers=_small_int(source.get("JOBHQ_WORKERS"), 2),
+        codex_url=codex_url,
+        codex_token=codex_token,
         local=(source.get("JOBHQ_LOCAL") or "").lower() in ("1", "on", "true", "yes"),
     )
     if scrub and env is None:

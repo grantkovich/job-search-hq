@@ -14,6 +14,8 @@ Everything below runs on the VM. Connect from Cloud Shell with `gcloud compute s
 | Update to the latest version | `sudo jobsctl update` (backs up first; database changes apply on start) |
 | Run a specific release | `sudo jobsctl update --ref v0.2.0`, or `--version 0.2.0` with a prebuilt image |
 | Sign a copy in to Claude Code with the person's own plan | `sudo jobsctl claude-login NAME` (`--status`, `--logout`) |
+| Sign a copy in to ChatGPT with the person's own plan (they can also do it in Settings) | `sudo jobsctl codex-login NAME` (`--status`, `--logout`) |
+| Leave out a person's Codex container (Claude only) | `add-user ... --no-chatgpt`, or `JOBHQ_CODEX=off` in `instances/NAME.env`, then `sudo jobsctl update` |
 | Move everyone to another server | `sudo jobsctl export-server FILE` on the old one, `sudo jobsctl import-server FILE [--domain D]` on the new one |
 | Move from the trial server to the free one | `bash scripts/move-to-free.sh` in Cloud Shell (does the export and import for you) |
 

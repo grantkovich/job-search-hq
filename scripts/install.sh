@@ -128,10 +128,11 @@ MSG
   # Anything typed during the long wait would otherwise answer the next question.
   if [ -t 0 ]; then while read -r -t 1 _typed_ahead; do :; done; fi
 
-  say "7/7  Claude"
-  echo "How should $NAME's copy reach Claude?"
-  choose CLAUDE "Claude" 1 \
+  say "7/7  Claude or ChatGPT"
+  echo "Which AI should $NAME's copy use? (They can switch later in Settings.)"
+  choose CLAUDE "AI" 1 \
     "plan|Their own Claude plan (Pro is \$20 a month): sign in to Claude Code now" \
+    "chatgpt|Their own ChatGPT plan (Plus is \$20 a month): they sign in themselves, in the app's Settings" \
     "key|An Anthropic API key, pay per use: paste it in the app's Settings later"
   claude_ok=1
   if [ "$CLAUDE" = "plan" ]; then
@@ -146,13 +147,17 @@ MSG
   echo "Done. Next:"
   echo "  1. Open https://$NAME.$DOMAIN and choose \"Sign in with Google\", using $EMAIL."
   echo "  2. Work down the Setup page. docs/user-guide.md explains each part of the app."
-  if [ "$CLAUDE" = "plan" ] && [ "$claude_ok" = 1 ]; then echo "  3. In Settings, choose \"My own Claude plan\", Save, then Test Claude."; fi
+  if [ "$CLAUDE" = "plan" ] && [ "$claude_ok" = 1 ]; then echo "  3. In Settings, choose \"My own Claude plan\", Save, then Test the AI."; fi
+  if [ "$CLAUDE" = "chatgpt" ]; then
+    echo "  3. In Settings, choose \"Sign in with ChatGPT\", open the address it shows, sign in to $NAME's own ChatGPT account"
+    echo "     and enter the code. The copy switches to it by itself; then choose Test the AI."
+  fi
   if [ "$CLAUDE" = "plan" ] && [ "$claude_ok" = 0 ]; then
     echo "  3. The Claude sign-in didn't finish. Do it later: connect with"
     echo "       gcloud compute ssh $VM --zone $ZONE --tunnel-through-iap"
     echo "     then run  sudo jobsctl claude-login $NAME  and, in Settings, choose \"My own Claude plan\" and Save."
   fi
-  if [ "$CLAUDE" = "key" ]; then echo "  3. In Settings, paste the API key, set a monthly budget, Save, then Test Claude."; fi
+  if [ "$CLAUDE" = "key" ]; then echo "  3. In Settings, paste the API key, set a monthly budget, Save, then Test the AI."; fi
 elif [ -n "$EXISTING_DOMAIN" ]; then
   echo "Nobody added this time. To add someone later, run the setup again:  $retry_line"
 else

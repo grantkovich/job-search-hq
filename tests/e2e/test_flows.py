@@ -80,7 +80,7 @@ def test_setup_checklist_and_claude_settings(signed_in):
     page.goto("/")
     assert "0 of 8 done" in page.locator(".card.accent h2").inner_text()
     connect_claude(page)
-    page.get_by_role("button", name="Test Claude").click()
+    page.get_by_role("button", name="Test the AI").click()
     page.wait_for_selector("#test-result .good")
     assert "Claude answered" in page.locator("#test-result").inner_text()
     page.goto("/")

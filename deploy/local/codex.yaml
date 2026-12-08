@@ -1,0 +1,27 @@
+# ChatGPT plans on your own computer: scripts/local.sh and local.ps1 load this file after compose.yaml.
+# It's a separate file so that an older script, still running during its first update, never sees it:
+# that update finishes without Codex, and the next start or update adds it.
+services:
+  app:
+    environment:
+      JOBHQ_CODEX_URL: http://codex:8080
+  # Codex, for a ChatGPT plan, in its own container: it holds only Codex and your ChatGPT sign-in, never your
+  # job search data or settings (see deploy/codex/shim.py). Built here from this folder; not reachable from outside.
+  codex:
+    image: jobhq-codex:local
+    build: {context: "${JOBHQ_REPO:?run it with scripts/local.sh or local.cmd}/deploy/codex"}
+    pull_policy: build
+    restart: unless-stopped
+    environment:
+      JOBHQ_CODEX_TOKEN: ${JOBHQ_CODEX_TOKEN:?run setup again}
+    volumes: ["codex:/codex"]
+    read_only: true
+    tmpfs: ["/tmp:size=256m"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    user: "10002:10002"
+    mem_limit: 512m
+    pids_limit: 256
+    logging: {driver: json-file, options: {max-size: 10m, max-file: "3"}}
+volumes:
+  codex: {}

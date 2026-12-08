@@ -1,0 +1,7 @@
+<div id="chatgpt-login" class="card inset" hx-get="/settings/chatgpt/status" hx-trigger="every 5s" hx-swap="outerHTML" role="status">
+  <ol class="small">
+    <li>Open <a href="{{ shown.url }}" target="_blank" rel="noopener noreferrer">{{ shown.url }}</a> and sign in to your own ChatGPT account.</li>
+    <li>Enter this code: <code class="copy">{{ shown.code }}</code> (it expires in 15 minutes).</li>
+  </ol>
+  <p class="small muted">You started this sign-in yourself, from your own Job Search HQ, so it's safe to continue when OpenAI asks. It signs in your copy's own Codex. Never enter a code that someone else sent you. This page updates by itself when you're done.</p>
+</div>
