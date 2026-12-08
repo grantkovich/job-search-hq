@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/grantkovich/job-search-hq/actions/workflows/ci.yml/badge.svg)](https://github.com/grantkovich/job-search-hq/actions/workflows/ci.yml) [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-**Your own private AI job search assistant, for about $20 a month.** Claude reads your job alerts, scores each role against your real experience, interviews you to build your profile, drafts tailored resumes, cover letters and outreach messages, and coaches your interview answers. You approve everything that matters, and it never applies, sends or posts anything for you.
+**Your own private AI job search assistant, for about $20 a month.** The AI, Claude or ChatGPT (your pick), reads your job alerts, scores each role against your real experience, interviews you to build your profile, drafts tailored resumes, cover letters and outreach messages, and coaches your interview answers. You approve everything that matters, and it never applies, sends or posts anything for you.
 
 ![Today and a role's fit score in Job Search HQ](docs/images/today-and-role.png)
 
@@ -20,12 +20,12 @@ Paste that into [Google Cloud Shell](https://shell.cloud.google.com) from a Wind
 ## Highlights
 
 - **Honest drafts:** every resume line must cite a fact from your profile, a check blocks tools you've marked as never used, and a second AI pass compares each claim with its facts. Page count and readability by applicant tracking systems are checked too.
-- **Private by design:** your own server, your own Google sign-in, and read-only Gmail. One server hosts a separate copy for each person (you, a family member, a friend), each with its own database, encryption key and network. The AI work is done by Anthropic's Claude, so what each task needs, such as your profile and a posting, is sent to Anthropic.
-- **Cheap:** Claude Pro ($20 a month), a Google Cloud free trial, then Google's always-free server, plus about $12 a year for your own web address (or a free sslip.io address to try it, at your own risk). After the trial, small server charges can add up to about $5 a month. [docs/cheap.md](docs/cheap.md) has the details.
+- **Private by design:** your own server, your own Google sign-in, and read-only Gmail. One server hosts a separate copy for each person (you, a family member, a friend), each with its own database, encryption key and network. The AI work is done by Anthropic's Claude or OpenAI's ChatGPT, whichever each person picks, so what each task needs, such as your profile and a posting, is sent to that company.
+- **Cheap:** a Claude Pro or ChatGPT Plus plan you may already have ($20 a month), a Google Cloud free trial, then Google's always-free server, plus about $12 a year for your own web address (or a free sslip.io address to try it, at your own risk). After the trial, small server charges can add up to about $5 a month. [docs/cheap.md](docs/cheap.md) has the details.
 - **Works everywhere:** installs like an app on Windows, Mac, Chromebook, iPhone and Android, with push reminders, and it's checked for keyboard and screen-reader use.
 - **Built carefully:** a hardened Docker and Caddy stack, AI tools limited to the app's own functions, untrusted text fenced off from the AI, and more than 600 automated tests across unit, browser, real-Claude, Docker and cloud layers.
 
-It runs Claude Code. It isn't made or endorsed by Anthropic, Google or LinkedIn.
+It runs Claude Code or OpenAI's Codex. It isn't made or endorsed by Anthropic, OpenAI, Google or LinkedIn.
 
 ## What it does
 
@@ -61,7 +61,7 @@ First choose where it runs:
 
 ## How it's built
 
-- **App:** Python (FastAPI, htmx, SQLite). Claude runs through the Claude Agent SDK, using an Anthropic API key or the person's own Claude Pro or Max plan signed in to Claude Code itself.
+- **App:** Python (FastAPI, htmx, SQLite). Each person picks the AI in Settings. Claude runs through the Claude Agent SDK, using an Anthropic API key or the person's own Claude Pro or Max plan signed in to Claude Code itself. ChatGPT runs through OpenAI's Codex, signed in with the person's own ChatGPT plan, in a separate locked-down container per person that holds only Codex and that sign-in; the app runs every tool itself and Codex gets none.
 - **Server:** Docker Compose with Caddy for automatic HTTPS, on a single small VM. On your own computer, the same image runs under Docker Desktop at `http://localhost:8000`, without Caddy ([docs/local.md](docs/local.md)).
 - **Details:** see [docs/design.md](docs/design.md) for the design, [docs/security.md](docs/security.md) for the security model and its limits, and [docs/operations.md](docs/operations.md) for running the server.
 

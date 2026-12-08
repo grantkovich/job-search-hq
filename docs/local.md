@@ -185,9 +185,11 @@ Claude does the reading, scoring and writing. With your own Claude Pro or Max pl
 3. Sign in to your Claude account and choose **Authorize**.
 4. The page shows a code. Copy it, go back to PowerShell, paste it with right-click or Ctrl + V, and press Enter.
 5. It says **Signed in. This copy now uses your Claude plan.**
-6. In Job Search HQ, open **Settings**. Under Claude, choose **My own Claude plan**, then **Save**, then **Test Claude**.
+6. In Job Search HQ, open **Settings**. Under Claude or ChatGPT, choose **My own Claude plan**, then **Save**, then **Test the AI**.
 
-**Done when:** **Test Claude** says it works.
+**Done when:** **Test the AI** says it works.
+
+**Using a ChatGPT plan instead:** in Job Search HQ, open **Settings** and choose **Sign in with ChatGPT**. Open the address it shows, sign in to your own ChatGPT account and enter the code. Job Search HQ switches to your ChatGPT plan by itself; then choose **Test the AI**. The first start after setup or an update builds the small Codex container, which takes a few minutes. If you set Job Search HQ up before ChatGPT plans were added, run `update`, then `start` once. Read [security.md, Known limits](security.md#known-limits) first: OpenAI hasn't said whether it allows this use of a plan.
 
 **Using an API key instead:** create one at [console.anthropic.com](https://console.anthropic.com/settings/keys), add $5 to $10 of credit, and paste it in **Settings**, with a monthly budget.
 

@@ -2,7 +2,7 @@
 
 This guide sets Job Search HQ up as cheaply as possible:
 - a Google Cloud free trial for the server
-- a $20 Claude Pro plan for the AI
+- a $20 Claude Pro or ChatGPT Plus plan for the AI (a plan you already pay for works)
 - your own domain for the web address, about $12 a year, or a free sslip.io address to try it first
 - an optional LinkedIn Premium free trial for reaching people
 
@@ -13,12 +13,14 @@ Prices and trial terms below were checked on November 3, 2026. They change, so f
 | | First 3 months | After that |
 |---|---|---|
 | Server | **$0.** Google Cloud's free trial gives new accounts $300 of credit for 90 days, which covers the trial-size server (about $25 a month) | **About $0 to $5.** Google's always-free e2-micro server, plus possible small charges such as the server's public IP address |
-| AI | **$20.** Claude Pro | **$20**, or cancel once you're hired |
+| AI | **$20.** Claude Pro or ChatGPT Plus | **$20**, or cancel once you're hired |
 | LinkedIn Premium Career | **$0** for the trial month (optional) | About $30 to $40 a month if you keep it. Optional. |
 | Web address | **About $1 a month.** Your own domain costs about $10 to $15 a year, and we recommend it for a real search ([install.md, step 7](install.md#7-your-own-domain-recommended)). To try Job Search HQ first, use the free `NAME.<ip>.sslip.io` address for **$0**. It has a real HTTPS certificate but depends on a free outside service, so use it at your own risk ([security.md](security.md#known-limits)). | Same |
 | **Total** | **About $21 a month**, or $20 on the free address | **About $21 to $26 a month** |
 
-**Instead of Claude Pro:** you can use an Anthropic API key and pay per use, with a monthly cap you set. Light use often costs a few dollars a month.
+**Instead of a plan:** you can use an Anthropic API key and pay per use, with a monthly cap you set. Light use often costs a few dollars a month.
+
+**ChatGPT instead of Claude:** if you already pay for ChatGPT Plus or Pro, skip Claude Pro. After the install, open your copy's **Settings**, choose **Sign in with ChatGPT**, and sign in to your own ChatGPT account. Read the ChatGPT notes at the end of this page first.
 
 ## The order that gets the most out of each trial
 
@@ -89,7 +91,9 @@ The free server handles one or two people's job searches comfortably. AI tasks r
 
 - **Claude plans:** Anthropic's terms allow you to sign in to the unmodified Claude Code with your own plan, which is what `jobsctl claude-login` does. They don't allow an app to collect or store your Claude.ai credentials, which is why Job Search HQ never asks for them. ([Claude Code legal and compliance](https://code.claude.com/docs/en/legal-and-compliance))
 - **Plan usage:** your Claude Pro usage is shared with your other Claude use, and Pro's limits assume ordinary individual use. A busy day of drafting can hit them, and the app then waits until your limit resets.
-- **Hosting someone else:** you can host a family member's copy on your server. They either sign in to Claude Code with their own plan, or use an API key, theirs or one you pay for. Never sign their copy in with your plan.
+- **ChatGPT plans:** the app runs OpenAI's unmodified Codex, which the person signs in to through OpenAI's own device sign-in, in a container that holds only Codex and that sign-in. Job Search HQ never sees their ChatGPT password or token. OpenAI's terms don't say whether an app may run Codex with a person's plan this way, so ask OpenAI before relying on it, and use a Claude plan or an API key if they say no. ([Using Codex with your ChatGPT plan](https://help.openai.com/en/articles/11369540-using-codex-with-your-chatgpt-plan))
+- **ChatGPT usage:** the plan's own limits apply, shared with the person's other ChatGPT and Codex use. A chat that looks things up uses several Codex runs.
+- **Hosting someone else:** you can host a family member's copy on your server. They sign in to Claude Code or ChatGPT with their own plan, or use an API key, theirs or one you pay for. Never sign their copy in with your plan.
 - **Google's warning:** Google shows a "Google hasn't verified this app" screen when you connect Gmail. That's your own private app, kept in Google's "Testing" mode for up to 100 people you list.
 - **Weekly Gmail reconnect:** in Testing mode, Google ends Gmail access every 7 days. The app notifies you, and reconnecting is one tap. Avoiding it means publishing the app, which needs your own domain and Google's review of Gmail access. This guide doesn't cover that.
 - **Names:** Job Search HQ isn't made, endorsed or supported by Anthropic, Google or LinkedIn.

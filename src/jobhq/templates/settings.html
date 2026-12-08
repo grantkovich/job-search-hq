@@ -3,13 +3,36 @@
 <h1>Settings</h1>
 
 <section class="card" id="claude">
-  <h2>Claude</h2>
+  <h2>Claude or ChatGPT</h2>
   <form hx-post="/settings/claude" class="form">
     <fieldset class="choices">
-      <legend>How this copy reaches Claude</legend>
+      <legend>Which AI this copy uses, and how</legend>
       <label><input type="radio" name="mode" value="claude_login" {{ 'checked' if mode == 'claude_login' }}> My own Claude plan (Pro or Max)</label>
       <label><input type="radio" name="mode" value="api_key" {{ 'checked' if mode == 'api_key' }}> An Anthropic API key (pay per use)</label>
+      {% if codex %}<label><input type="radio" name="mode" value="codex_login" {{ 'checked' if mode == 'codex_login' }}> My own ChatGPT plan (Plus or Pro)</label>{% endif %}
     </fieldset>
+    {% if codex %}
+    <div class="card inset">
+      <h3>Your ChatGPT plan {% if codex.signed_in %}<span class="good small">signed in</span>{% else %}<span class="muted small">not signed in</span>{% endif %}</h3>
+      <p class="small">Sign in once, through OpenAI's own sign-in for Codex: choose the button, then open the address it shows and enter the code, signed in to your own ChatGPT account. When you're done, this copy switches to your ChatGPT plan by itself. Codex runs in its own locked-down container that holds only that sign-in, never your job search data, and Job Search HQ never sees your ChatGPT password or token. Plans are personal: only use your own. The model choice below is for Claude only.</p>
+      {% if codex.signed_in %}
+      <button class="btn small" type="button" hx-post="/settings/chatgpt/logout" hx-confirm="Sign your ChatGPT plan out on this copy?">Sign my ChatGPT plan out</button>
+      {% else %}
+      <button class="btn" type="button" hx-post="/settings/chatgpt/login" hx-target="#chatgpt-login" hx-swap="outerHTML" hx-disabled-elt="this">Sign in with ChatGPT</button>
+      {% endif %}
+      <div id="chatgpt-login"></div>
+      {% if ctx.config.local %}
+      <details class="admin"><summary>Or from a terminal</summary>
+        <p class="small">Windows: <code class="copy">.\local chatgpt-login</code> · Mac or Linux: <code class="copy">scripts/local.sh chatgpt-login</code></p>
+      </details>
+      {% else %}
+      <details class="admin"><summary>Or, for whoever runs your server</summary>
+        <p class="small">In Cloud Shell, connect to the server and run <code class="copy">sudo jobsctl codex-login {{ instance }}</code>. To sign out: <code>sudo jobsctl codex-login {{ instance }} --logout</code></p>
+      </details>
+      {% endif %}
+      {% if codex.error %}<p class="bad small">{{ codex.error }}</p>{% endif %}
+    </div>
+    {% endif %}
     <div class="card inset">
       <h3>Your Claude plan {% if claude_code.signed_in %}<span class="good small">signed in</span>{% else %}<span class="muted small">not signed in</span>{% endif %}</h3>
       {% if ctx.config.local %}
@@ -37,12 +60,12 @@
       <select name="model">{% for id, label in models.items() %}<option value="{{ id }}" {{ 'selected' if id == model }}>{{ label }}</option>{% endfor %}</select></label>
     <label>Monthly AI budget for API key use (US dollars)
       <input type="number" name="budget" min="1" max="1000" step="1" value="{{ budget|int }}"></label>
-    <p class="small muted">Spent this month: ${{ '%.2f'|format(spent) }}. With an API key, AI features pause when the budget is used up. With a Claude plan, your plan's own usage limits apply instead.</p>
+    <p class="small muted">Spent this month: ${{ '%.2f'|format(spent) }}. With an API key, AI features pause when the budget is used up. With a Claude or ChatGPT plan, your plan's own usage limits apply instead.</p>
     <label>Paper size
       <select name="paper"><option value="us-letter" {{ 'selected' if paper == 'us-letter' }}>US Letter</option><option value="a4" {{ 'selected' if paper == 'a4' }}>A4</option></select></label>
     <div class="row">
       <button class="btn primary">Save</button>
-      <button class="btn" type="button" hx-post="/settings/claude/test" hx-target="#test-result" hx-swap="innerHTML">Test Claude</button>
+      <button class="btn" type="button" hx-post="/settings/claude/test" hx-target="#test-result" hx-swap="innerHTML">Test the AI</button>
       <span id="test-result" class="small" role="status"></span>
     </div>
   </form>

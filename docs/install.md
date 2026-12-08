@@ -67,7 +67,7 @@ Choose one:
    - **their Google account email.** Only this account can sign in.
    - **their time zone**, for reminders and the morning summary. The list has the US time zones; choose **Somewhere else** to type another, like `Europe/London`.
 
-   Then it walks you through the Google sign-in setup one part at a time (step 4 below has the same steps), and asks you to paste the Client ID and the Client secret. It saves them on the server ("Saved."), then builds the app: "Building and starting pat's copy" takes **10 to 25 minutes** the first time, with nothing changing on screen. Don't press anything until it moves on to `7/7  Claude`.
+   Then it walks you through the Google sign-in setup one part at a time (step 4 below has the same steps), and asks you to paste the Client ID and the Client secret. It saves them on the server ("Saved."), then builds the app: "Building and starting pat's copy" takes **10 to 25 minutes** the first time, with nothing changing on screen. Don't press anything until it moves on to `7/7  Claude or ChatGPT`.
 7. **Claude:** finally, choose how this copy reaches Claude.
    - **Their own Claude plan:** it signs in to Claude Code on the server. Claude Code, Anthropic's own program, shows a link: open it, sign in to your own Claude account, and paste the code it gives you back into the terminal. Job Search HQ never asks for, reads or stores your Claude sign-in.
    - **An API key:** you paste it in the app's Settings later.
@@ -124,7 +124,7 @@ If you see an overview page with no **Get started** button, the app is already r
    - **Authorized redirect URIs:** choose **Add URI** and paste the exact address the installer printed, like `https://pat.203-0-113-10.sslip.io/auth/callback`
 2. Choose **Create**. A box shows the **Client ID** and **Client secret**.
 3. Paste both into the installer. **Google shows the secret only this once**, so keep the box open (or choose **Download JSON**) until you have. Treat the secret like a password. Nothing appears on screen as you paste the secret; that's on purpose. Paste once, then press Enter. If the paste looks wrong (empty, pasted twice, or with a space in it), the setup says so and asks again.
-4. **Then wait 10 to 25 minutes.** After "Saved.", the setup builds the app on the server. That's the long wait, and the screen doesn't change during it. Don't press anything until it moves on to `7/7  Claude`.
+4. **Then wait 10 to 25 minutes.** After "Saved.", the setup builds the app on the server. That's the long wait, and the screen doesn't change during it. Don't press anything until it moves on to `7/7  Claude or ChatGPT`.
 
 **Lost the secret?** If you closed Google's box before pasting it, or Cloud Shell closed: on the Clients page, open **Job Search HQ**, choose **Add secret**, copy the new secret, and run the setup again. The setup gives the same advice if the server couldn't save the sign-in settings.
 
@@ -136,7 +136,7 @@ If you see an overview page with no **Get started** button, the app is already r
 
 Open your address and choose **Sign in with Google**. Then work through the **Setup** page. Each item has its own instructions. For everything after setup, [user-guide.md](user-guide.md) explains each part of the app; send it to anyone you set up.
 
-1. **Claude:** if you signed in to Claude Code during the install, open **Settings**, choose **My own Claude plan** and **Save**. With an API key, paste it in Settings and set a monthly budget; $10 to $25 is plenty for most people. Then choose **Test Claude**.
+1. **Claude or ChatGPT:** if you signed in to Claude Code during the install, open **Settings**, choose **My own Claude plan** and **Save**. With an API key, paste it in Settings and set a monthly budget; $10 to $25 is plenty for most people. For a ChatGPT plan, choose **Sign in with ChatGPT**, open the address it shows, sign in to your own ChatGPT account and enter the code; your copy switches to it by itself. Then choose **Test the AI**.
 2. **Basic information and work history**, on the Profile page. Add each job, plus a few facts with numbers.
 3. **Interview:** the AI asks you questions to fill in your profile. Approve what it suggests on the Suggestions page.
 4. **Connect Gmail.**
@@ -169,6 +169,8 @@ You run the server, and they only use the website, for example from their Chrome
    - **Claude:** two options. Plans are personal, so never sign their copy in with yours.
      - **Their own plan:** run `sudo jobsctl claude-login sam` while they're with you. They open the link on their own device and sign in to their own Claude account.
      - **An API key:** theirs, or one you create in your own Anthropic account, with a budget in their Settings.
+     - **Their own ChatGPT plan** (Plus or Pro), instead of Claude: nothing for you to do. Every copy can use ChatGPT. In their **Settings** they choose **Sign in with ChatGPT**, open the address it shows on their own device, sign in to their own ChatGPT account and enter the code. Their copy switches to it by itself; then they choose **Test the AI**. (You can also run the same sign-in from the server: `sudo jobsctl codex-login sam`.) Read [security.md, Known limits](security.md#known-limits) first: OpenAI hasn't confirmed this use of a plan.
+     - **Claude only:** add `--no-chatgpt` to `add-user` to leave out their Codex container.
    - **Gmail:** they connect their own Gmail. Each copy only ever sees its own person's email.
 
 Their copy is fully separate from yours:

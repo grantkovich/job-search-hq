@@ -177,3 +177,29 @@ def test_local_sh_needs_setup_and_answers(local_sh):
     r = local_sh("setup", JOBHQ_GOOGLE_CLIENT_ID="")  # no answer on stdin: stops instead of looping
     assert r.returncode != 0 and not (local_sh.folder / "settings.env").exists()
     assert local_sh("help").returncode == 0 and local_sh("nonsense").returncode == 1
+
+
+def test_local_codex_container_holds_only_its_token():
+    base = yaml.safe_load((REPO / "deploy/local/compose.yaml").read_text())
+    assert "codex" not in base["services"] and "JOBHQ_CODEX_URL" not in base["services"]["app"]["environment"]
+    for service in base["services"].values():  # an older script, mid-update, must be able to use the base file alone
+        assert "${" not in json.dumps(service).replace("${JOBHQ_IMAGE", "").replace("${JOBHQ_TIMEZONE", "")
+    services = yaml.safe_load((REPO / "deploy/local/codex.yaml").read_text())["services"]
+    codex, app = services["codex"], services["app"]
+    assert app["environment"]["JOBHQ_CODEX_URL"] == "http://codex:8080"
+    assert "ports" not in codex and "env_file" not in codex  # never settings.env, which holds the data key
+    assert list(codex["environment"]) == ["JOBHQ_CODEX_TOKEN"] and codex["volumes"] == ["codex:/codex"]
+    assert codex["read_only"] and codex["cap_drop"] == ["ALL"] and codex["user"] == "10002:10002"
+
+
+def test_local_sh_adds_the_chatgpt_token_and_keeps_it(local_sh):
+    assert local_sh("setup").returncode == 0
+    token = _settings(local_sh.folder)["JOBHQ_CODEX_TOKEN"]
+    assert len(token) == 43
+    load({**_settings(local_sh.folder), "JOBHQ_DATA_DIR": "/tmp", "JOBHQ_CODEX_URL": "http://codex:8080"}, scrub=False)
+    assert local_sh("setup").returncode == 0 and _settings(local_sh.folder)["JOBHQ_CODEX_TOKEN"] == token
+    path = local_sh.folder / "settings.env"  # a copy set up before ChatGPT plans
+    path.write_text("".join(line + "\n" for line in path.read_text().splitlines() if not line.startswith("JOBHQ_CODEX_TOKEN=")))
+    local_sh("stop")
+    assert len(_settings(local_sh.folder)["JOBHQ_CODEX_TOKEN"]) == 43
+    assert stat.S_IMODE(path.stat().st_mode) == 0o600

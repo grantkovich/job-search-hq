@@ -133,6 +133,9 @@ jobs:
       - name: Build for amd64 and arm64
         uses: docker/build-push-action@v6
         with: {context: ., file: deploy/Dockerfile, platforms: "linux/amd64,linux/arm64", push: false, tags: "jobhq:ci"}
+      - name: Build the Codex container (ChatGPT plans) for amd64 and arm64
+        uses: docker/build-push-action@v6
+        with: {context: deploy/codex, platforms: "linux/amd64,linux/arm64", push: false, tags: "jobhq-codex:ci"}
       - name: Build amd64 for scanning
         uses: docker/build-push-action@v6
         with: {context: ., file: deploy/Dockerfile, platforms: linux/amd64, load: true, tags: "jobhq:scan"}

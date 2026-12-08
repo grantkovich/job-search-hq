@@ -153,7 +153,7 @@ def end_all_sessions(request: Request):
 def setup_steps(ctx) -> list[dict]:
     basics = ctx.profile.basics()
     return [
-        {"key": "claude", "done": ctx.claude_ready(), "title": "Connect Claude", "url": "/settings#claude"},
+        {"key": "claude", "done": ctx.claude_ready(), "title": "Connect Claude or ChatGPT", "url": "/settings#claude"},
         {"key": "basics", "done": not ctx.profile.missing(), "title": "Fill in your basic information", "url": "/profile"},
         {"key": "history", "done": bool(ctx.profile.experience()), "title": "Add your work history", "url": "/profile#experience"},
         {"key": "interview", "done": len(ctx.profile.facts()) >= 5, "title": "Let the AI interview you", "url": "/interview"},
@@ -226,6 +226,7 @@ def settings_page(request: Request):
     s = ctx.settings
     return page(request, "settings.html", title="Settings", models=MODELS, model=ctx.model(), mode=ctx.claude_mode(),
                 has_key=s.has("claude_api_key"), claude_code=ctx.claude_code.status(fresh=True), instance=ctx.config.instance_name,
+                codex=ctx.codex.status(fresh=True) if ctx.codex else None,
                 budget=s.get("monthly_budget_usd", 25.0), spent=ctx.spend.this_month(), paper=s.get("paper", "us-letter"),
                 sessions=ctx.sessions.list(), runs=ctx.db.all("SELECT * FROM ai_runs ORDER BY id DESC LIMIT 15"),
                 current=request.state.session.id_hash)
@@ -234,7 +235,8 @@ def settings_page(request: Request):
 @router.post("/settings/claude", dependencies=signed_in)
 async def settings_claude(request: Request):
     ctx, f = ctx_of(request), await form(request)
-    mode = f.get("mode") if f.get("mode") in ("api_key", "claude_login") else ctx.claude_mode()
+    modes = ("api_key", "claude_login", "codex_login") if ctx.codex else ("api_key", "claude_login")
+    mode = f.get("mode") if f.get("mode") in modes else ctx.claude_mode()
     key = str(f.get("api_key", "")).strip()
     # Check the whole form before saving any of it, so a rejected form changes nothing.
     if key:
@@ -246,6 +248,8 @@ async def settings_claude(request: Request):
         if ctx.config.local:
             return error("Your Claude plan isn't signed in on this computer yet. The steps are under Claude on this page.")
         return error("Your Claude plan isn't signed in on the server yet. Whoever runs your server can do it: the steps are under Claude on this page.")
+    if mode == "codex_login" and not ctx.codex.status(fresh=True)["signed_in"]:
+        return error("Your ChatGPT plan isn't signed in yet. Choose Sign in with ChatGPT on this page first.")
     budget = _dollars(str(f.get("budget", "")))
     if budget is None:
         return error("The budget must be a dollar amount above zero, like 25 or $25.00.")
@@ -297,7 +301,55 @@ async def settings_test(request: Request):
         return HTMLResponse(f'<span class="bad">{_esc(str(exc))}</span>')
     if not result.ok:
         return HTMLResponse(f'<span class="bad">{_esc(result.error)}</span>')
+    if ctx.claude_mode() == "codex_login":
+        return HTMLResponse('<span class="good">ChatGPT answered, on your ChatGPT plan.</span>')
     return HTMLResponse(f'<span class="good">Claude answered ({_esc(ctx.model())}, ${result.cost_usd:.4f}).</span>')
+
+
+@router.post("/settings/chatgpt/login", dependencies=signed_in)
+def settings_chatgpt_login(request: Request):
+    ctx = ctx_of(request)
+    if not ctx.codex:
+        return error("This copy has no ChatGPT connection. Whoever runs it can add one (see docs/install.md).")
+    shown = ctx.codex.login_start()
+    if not shown:
+        return error("The ChatGPT sign-in didn't start. Try again in a minute.")
+    ctx.settings.set("chatgpt_login_started", time.time())  # only a sign-in started here may switch this copy to ChatGPT
+    return fragment(request, "_chatgpt_login.html", shown=shown)
+
+
+@router.get("/settings/chatgpt/status", dependencies=signed_in)
+def settings_chatgpt_status(request: Request):
+    """Polled while a ChatGPT sign-in waits. Once it's done, this copy switches to the ChatGPT plan, but only for a sign-in
+    this person started in Settings in the last 16 minutes, and only from the page's own polling: a GET that a link on
+    another site could trigger must never change which AI gets their data."""
+    ctx = ctx_of(request)
+    status = ctx.codex.status(fresh=True) if ctx.codex else {"signed_in": False, "waiting": False}
+    started = ctx.settings.get("chatgpt_login_started") or 0
+    page_poll = request.headers.get("HX-Request") == "true" and request.headers.get("Sec-Fetch-Site", "same-origin") == "same-origin"
+    mine = page_poll and time.time() - float(started) < 16 * 60
+    if status["signed_in"]:
+        if not mine:
+            return HTMLResponse('<p id="chatgpt-login" class="good">Signed in. Choose "My own ChatGPT plan" above and Save.</p>')
+        ctx.settings.delete("chatgpt_login_started")
+        ctx.settings.set("claude_mode", "codex_login")
+        return HTMLResponse('<p id="chatgpt-login" class="good">Signed in. This copy now uses your ChatGPT plan.</p>',
+                            headers={"HX-Refresh": "true"})
+    if not status.get("waiting"):
+        return HTMLResponse('<p id="chatgpt-login" class="bad small">The sign-in code expired or was cancelled. '
+                            'Choose Sign in with ChatGPT to get a new one.</p>')
+    return Response(status_code=204)  # still waiting: htmx keeps the code on screen and asks again
+
+
+@router.post("/settings/chatgpt/logout", dependencies=signed_in)
+def settings_chatgpt_logout(request: Request):
+    ctx = ctx_of(request)
+    if ctx.codex and not ctx.codex.logout():
+        return error("ChatGPT couldn't be signed out just now, so nothing changed. Try again in a minute.")
+    ctx.settings.delete("chatgpt_login_started")
+    if ctx.claude_mode() == "codex_login":
+        ctx.settings.set("claude_mode", "api_key")
+    return refresh(request, "Your ChatGPT plan is signed out on this copy.")
 
 
 def _esc(text: str) -> str:
@@ -526,7 +578,7 @@ async def chat_send(request: Request, thread_id: int):
     if not text:
         return error("Write a message first.")
     if not ctx.claude_ready():
-        return error("Connect Claude in Settings first.")
+        return error("Connect Claude or ChatGPT in Settings first.")
     if ctx.db.one("SELECT 1 FROM chat_messages WHERE thread_id = ? AND status = 'pending'", (thread_id,)):
         return error("Wait for the current reply to finish.")
     now = time.time()
@@ -709,7 +761,7 @@ def role_score(request: Request, role_id: int):
     if not role:
         raise not_found()
     if not ctx.claude_ready():
-        return error("Connect Claude in Settings first.")
+        return error("Connect Claude or ChatGPT in Settings first.")
     job_id = ctx.queue.enqueue("score", {"role_id": role_id}, dedupe=f"score:{role_id}:{int(time.time())}")
     return fragment(request, "_job.html", job_id=job_id, label="Scoring", done_url=f"/roles/{role_id}")
 
@@ -736,7 +788,7 @@ def role_document(request: Request, role_id: int, kind: str):
     if kind not in ("resume", "cover_letter"):
         raise not_found()
     if not ctx.claude_ready():
-        return error("Connect Claude in Settings first.")
+        return error("Connect Claude or ChatGPT in Settings first.")
     job_id = ctx.queue.enqueue("draft", {"role_id": role_id, "kind": kind}, max_attempts=1)
     return fragment(request, "_job.html", job_id=job_id, label="Drafting" if kind == "resume" else "Writing", done_url=None)
 
@@ -882,7 +934,7 @@ async def practice_new(request: Request):
         qid = practice_mod.new_question(ctx, role_id, own, "your question")
         return redirect(request, f"/practice/q/{qid}")
     if not ctx.claude_ready():
-        return error("Connect Claude in Settings first, or type your own question.")
+        return error("Connect Claude or ChatGPT in Settings first, or type your own question.")
     asked = [r["question"] for r in ctx.db.all("SELECT question FROM practice_questions WHERE role_id IS ? ORDER BY id DESC LIMIT 15", (role_id,))]
     try:
         q = await tasks.practice_question(ctx, role_id, asked)
@@ -1066,7 +1118,7 @@ def contact_draft(request: Request, contact_id: int, kind: str):
     if not contact:
         raise not_found()
     if not ctx.claude_ready():
-        return error("Connect Claude in Settings first.")
+        return error("Connect Claude or ChatGPT in Settings first.")
     job_id = ctx.queue.enqueue("outreach_draft", {"contact_id": contact_id, "kind": kind}, max_attempts=1)
     # No #fragment: a redirect that only changes the fragment doesn't reload the page, so the new draft wouldn't show.
     return fragment(request, "_job.html", job_id=job_id, label="Writing", done_url=f"/roles/{contact['role_id']}" if contact["role_id"] else "/outreach")

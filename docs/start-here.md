@@ -70,16 +70,17 @@ There are two roles. One person can do both.
 **The helper also needs:**
 - [ ] **A Windows PC, Mac or Chromebook** with a keyboard. Setup happens in a browser tab, so the steps are nearly the same on all three. A personal device is best: work and school computers often block the pages you'll need.
 - [ ] **A credit or debit card** for the Google Cloud free trial. Google checks the card but doesn't charge it during the trial, and you can set an email alert if anything ever costs money.
-- [ ] **A way to reach Claude, the AI.** Either:
+- [ ] **A way to reach the AI, Claude or ChatGPT.** One of:
   - **Claude Pro** ($20 a month at [claude.ai](https://claude.ai)), in the job seeker's own name. Each person needs their own plan; plans can't be shared.
+  - **ChatGPT Plus** ($20 a month at [chatgpt.com](https://chatgpt.com)), in the job seeker's own name. Handy if they already pay for it. Read [security.md, Known limits](security.md#known-limits) first: OpenAI hasn't said whether it allows this use of a plan.
   - **Or an Anthropic API key**, paid per use with a monthly limit you set. Light use often costs a few dollars a month.
 - [ ] **About 90 minutes,** without needing to rush, including one wait of 10 to 25 minutes.
-- [ ] **If you're setting it up for someone else,** get their Google email before you start. If they'll use a Claude plan, have them with you, or on the phone, for the last ten minutes, when they sign in to their own Claude account.
+- [ ] **If you're setting it up for someone else,** get their Google email before you start. If they'll use a Claude plan, have them with you, or on the phone, for the last ten minutes, when they sign in to their own Claude account. A ChatGPT plan they can sign in to themselves, later, from their Settings page.
 - [ ] **Optional, recommended for a long search:** your own domain name, about $12 a year from any domain seller. You can start without one and add it later. [install.md, step 7](install.md#7-your-own-domain-recommended).
 
 ## 5. What it costs
 
-About **$20 a month**, which is mostly the Claude plan, plus about **$12 a year** for a domain if you buy one. The server is covered by Google's free trial for 90 days, then moves to Google's always-free server, where small charges, such as for its IP address, can add up to about $5 a month. [cheap.md](cheap.md) has the details and the best order to start each free trial.
+About **$20 a month**, which is mostly the Claude or ChatGPT plan, plus about **$12 a year** for a domain if you buy one. The server is covered by Google's free trial for 90 days, then moves to Google's always-free server, where small charges, such as for its IP address, can add up to about $5 a month. [cheap.md](cheap.md) has the details and the best order to start each free trial.
 
 Using a free LinkedIn Premium trial alongside it is optional.
 
@@ -168,6 +169,8 @@ Nothing breaks if you stop partway. The setup can be run again, and it picks up 
 | **Test user** | A Google account you've allowed to connect its Gmail. Each job seeker must be on the list. |
 | **Claude** | The AI, made by Anthropic, that does the writing, scoring and coaching. |
 | **Claude Code** | Anthropic's own program, which runs Claude on your server. Signing in to it is how a Claude Pro plan connects. |
+| **ChatGPT** | The AI made by OpenAI. Job Search HQ can use it instead of Claude, through the person's own ChatGPT plan. |
+| **Codex** | OpenAI's own program, which runs ChatGPT on your server, in its own locked-down container. Signing in to it is how a ChatGPT plan connects. |
 | **API key** | A long password-like code from Anthropic for paying per use instead of with a plan. |
 | **Install as an app** | Saving the website so it opens in its own window, with its own icon. Nothing is downloaded from an app store. |
 | **Notification** | A pop-up on your phone or computer, for reminders and news. |

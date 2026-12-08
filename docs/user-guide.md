@@ -41,7 +41,7 @@ The top of every page has the menu: Today, Roles, Chat, Profile, Interview, Docu
 
 Open **Setup** and work down it. Each item explains itself, and Today shows a reminder until they're done.
 
-1. **Connect Claude.** Claude is the AI that does the writing and scoring. Usually the person who set up your copy has done this already. If not, see [Settings](#12-settings-and-your-data).
+1. **Connect Claude or ChatGPT.** The AI does the writing and scoring, and you pick which one. Usually the person who set up your copy has done this already. If not, see [Settings](#12-settings-and-your-data).
 2. **Connect Gmail (read only).**
    - Google shows a "Google hasn't verified this app" screen. That's expected for a private app on your own server. Choose **Continue**. If you only see **Back to safety**, choose **Advanced**, then the **Go to … (unsafe)** link. Google names the app after your address, for example sslip.io, not Job Search HQ.
    - **Tick the box** that allows reading your email, then **Continue**.
@@ -190,11 +190,12 @@ Times use the time zone your copy was set up with.
 
 ## 12. Settings and your data
 
-- **Claude:** choose how your copy reaches Claude. There are two options:
+- **Claude or ChatGPT:** choose which AI your copy uses, and how. You can switch any time:
   - **My own Claude plan** uses your Claude Pro or Max plan. The person who runs your server signs Claude Code in once with your Claude account, and then you choose **Save** here. Job Search HQ never sees your Claude password.
-  - **An API key** is pay per use. Paste the key, set a monthly budget, then **Save**.
+  - **An Anthropic API key** is pay per use, for Claude. Paste the key, set a monthly budget, then **Save**.
+  - **My own ChatGPT plan** uses your ChatGPT Plus or Pro plan. Choose **Sign in with ChatGPT**, open the address it shows, sign in to your own ChatGPT account and enter the code. Your copy switches to it by itself. Job Search HQ never sees your ChatGPT password. Never enter a code someone else sends you.
 
-  **Test Claude** checks either one, and **Recent AI use** shows what it has been doing. **Model** picks which Claude model does the work.
+  **Test the AI** checks whichever you chose, and **Recent AI use** shows what it has been doing. **Model** picks which Claude model does the work; with ChatGPT, your plan picks.
 - **Paper size:** US Letter or A4, for your resumes and cover letters.
 - **Signed-in devices:** see where you're signed in. **Sign out everywhere** if you lose a device.
 - **Download my data:** a zip file with a spreadsheet (CSV) for each kind of record: roles and their timelines, people and messages, your work history, education, facts and skills, suggestions, documents, practice, reminders, inbox items, chats and the change history. It also has your basic information (`profile.json`) and the PDF of every resume and cover letter. Saved keys and tokens are never included. Download it when your search is over.
@@ -218,7 +219,9 @@ Times use the time zone your copy was set up with.
 | "Gmail is disconnected" on Today | Normal about once a week: Google ends access to private apps every 7 days. Choose **Reconnect Gmail**. It takes a few seconds, and it picks up the emails that came in while it was off. |
 | Gmail stopped bringing in jobs | Look for **Reconnect Gmail** on Today, or open Setup and choose **Connect Gmail** again. |
 | No notifications | On Setup, choose **Send a test**. If nothing arrives, check that notifications for the site or app are allowed in the device's settings, then choose **Turn on notifications** again. |
-| "Connect Claude in Settings first" or "Claude isn't connected yet" | Claude hasn't been set up for your copy. See [Settings](#12-settings-and-your-data). |
+| "Connect Claude or ChatGPT in Settings first" or "Claude isn't connected yet" | The AI hasn't been set up for your copy. See [Settings](#12-settings-and-your-data). |
+| "ChatGPT isn't signed in yet" or "ChatGPT rejected the sign-in" | In Settings, choose **Sign in with ChatGPT** again. |
+| OpenAI's page won't accept the ChatGPT code | Check that you're signed in to the ChatGPT account you pay for. Some accounts have to allow device code sign-in first: look in ChatGPT's settings, under security. Then choose **Sign in with ChatGPT** for a new code. |
 | "Claude rejected the sign-in" or "Claude Code isn't signed in" | Ask the person who runs your server to sign Claude in again, or paste a new API key in Settings. |
 | "The Anthropic account is out of credit" | Add credit to the API key's account at console.anthropic.com. |
 | "This month's AI budget is used up" | Raise the monthly budget in Settings, or wait until next month. |

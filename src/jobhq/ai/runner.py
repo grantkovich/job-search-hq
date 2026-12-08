@@ -33,7 +33,7 @@ MODELS = {
     "claude-haiku-5-5": "Haiku 5.5 (fastest, cheapest)",
 }
 BLANKED_ENV = ("JOBHQ_SECRET", "JOBHQ_SECRET_OLD", "JOBHQ_GOOGLE_CLIENT_SECRET", "ANTHROPIC_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN",
-               "ANTHROPIC_AUTH_TOKEN", "AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "GOOGLE_APPLICATION_CREDENTIALS")
+               "ANTHROPIC_AUTH_TOKEN", "JOBHQ_CODEX_TOKEN", "AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "GOOGLE_APPLICATION_CREDENTIALS")
 
 
 class AIUnavailable(Exception):
@@ -85,6 +85,16 @@ class Runner:
     async def run(self, task: str, system: str, prompt: str, *, tools: list[Tool] | None = None, schema: dict | None = None,
                   max_turns: int = 6, budget_usd: float = 0.5, model: str | None = None) -> Result:
         raise NotImplementedError
+
+
+class ChoiceRunner(Runner):
+    """Sends each run to the runner for the way this copy reaches the AI right now (it can change in Settings)."""
+
+    def __init__(self, pick: Callable[[], str], runners: dict[str, Runner], default: str):
+        self.pick, self.runners, self.default = pick, runners, default
+
+    async def run(self, task, system, prompt, **kw) -> Result:
+        return await self.runners.get(self.pick(), self.runners[self.default]).run(task, system, prompt, **kw)
 
 
 class ClaudeRunner(Runner):
