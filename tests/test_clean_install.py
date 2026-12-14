@@ -47,6 +47,11 @@ def test_readme_parser_rejects_a_missing_block():
         readme_install_line("# T\n\n## Development\n\nno code here\n")
 
 
+def test_readme_lists_the_clean_install_layer():
+    row = next(line for line in (ROOT / "README.md").read_text().splitlines() if line.startswith("| Clean install |"))
+    assert "`JOBHQ_CLEAN_INSTALL=1 pytest tests/test_clean_install.py`" in row
+
+
 def test_a_failing_step_fails_the_run(tmp_path):
     steps = [("install", "false"), ("start", "true")]
     with pytest.raises(AssertionError, match="step 'install' failed"):
@@ -70,7 +75,9 @@ def test_development_install_on_a_clean_clone(tmp_path):
     assert readme_install_line((clone / "README.md").read_text()) == install
 
     env = {k: v for k, v in os.environ.items() if k not in {"VIRTUAL_ENV", "PYTHONPATH", FLAG} and not k.startswith("JOBHQ_")}
-    env["PATH"] = os.pathsep.join(p for p in env.get("PATH", "").split(os.pathsep) if Path(p).parent != Path(sys.prefix))
+    # Drop PATH entries that belong to the Python running this test (its venv's bin), so the clone's own .venv/bin is the only
+    # source of jobhq and pytest. If a first real run finds the wrong jobhq, look here.
+    env["PATH"] =os.pathsep.join(p for p in env.get("PATH", "").split(os.pathsep) if Path(p).parent != Path(sys.prefix))
     env["UV_PROJECT_ENVIRONMENT"] = str(clone / ".venv")
     venv_bin = clone / ".venv" / "bin"
     app_env = {**env, **make_env(tmp_path)}
