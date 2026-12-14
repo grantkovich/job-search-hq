@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Report a security problem (private)
+    url: https://github.com/grantkovich/job-search-hq/security/advisories/new
+    about: Never post a vulnerability as a public issue.
+  - name: Setup help
+    url: https://github.com/grantkovich/job-search-hq/blob/main/docs/start-here.md
+    about: What you need, who does what, and every term, in plain language.
