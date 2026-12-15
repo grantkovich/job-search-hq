@@ -1,11 +1,13 @@
-"""The README's development install must work on a fresh clone.
+"""The development install works on a fresh clone: the committed files alone are enough.
 
-The real run is opt-in (JOBHQ_CLEAN_INSTALL=1 and uv on PATH) because it downloads packages. It clones the committed HEAD of this
-checkout, so uncommitted edits are not tested.
+Two real runs, both cloning the committed HEAD of this checkout, so uncommitted edits are not tested:
+- the hashed lock file install with pip. Needs network access to PyPI; skips (never fails) when it is unreachable.
+- the README's development install line as written. Opt-in (JOBHQ_CLEAN_INSTALL=1 and uv on PATH) because it downloads packages.
 """
 import os
 import re
 import shutil
+import socket
 import subprocess
 import sys
 from pathlib import Path
@@ -36,6 +38,21 @@ def run_steps(steps, cwd, env):
         yield name, done
 
 
+def pypi_reachable(host="pypi.org", port=443, timeout=5):
+    try:
+        with socket.create_connection((host, port), timeout=timeout):
+            return True
+    except OSError:
+        return False
+
+
+def run(cmd, cwd, timeout):
+    env = {k: v for k, v in os.environ.items() if k not in ("PYTHONPATH", "VIRTUAL_ENV", "PYTHONHOME")}
+    result = subprocess.run(cmd, cwd=cwd, env=env, capture_output=True, text=True, timeout=timeout)
+    assert result.returncode == 0, f"{' '.join(map(str, cmd))} failed:\n{result.stdout[-2000:]}\n{result.stderr[-2000:]}"
+    return result
+
+
 def test_readme_parser_returns_the_install_line():
     readme = "# T\n\n```\nnot this\n```\n\n## Development\n\ntext\n\n```bash\nuv venv && uv pip install x\npytest\n```\n\n## Next\n\n```\nno\n```\n"
     assert readme_install_line(readme) == "uv venv && uv pip install x"
@@ -62,11 +79,39 @@ def test_a_passing_step_list_runs_every_step(tmp_path):
     assert [n for n, _ in run_steps([("a", "true"), ("b", "true")], tmp_path, dict(os.environ))] == ["a", "b"]
 
 
+def test_pypi_check_reports_an_unreachable_address():
+    # 192.0.2.0/24 is reserved for documentation: nothing answers there.
+    assert pypi_reachable(host="192.0.2.1", port=443, timeout=0.5) is False
+
+
+def test_development_install_on_a_clean_clone(tmp_path):
+    if not pypi_reachable():
+        pytest.skip("needs network access to PyPI")
+    dest = tmp_path / "clone"
+    dest.mkdir()
+    assert list(dest.iterdir()) == []
+    run(["git", "clone", "--quiet", "--no-hardlinks", str(ROOT), str(dest)], tmp_path, 120)
+    assert (dest / "pyproject.toml").is_file()
+    assert (dest / "requirements.lock").is_file()
+    assert not (dest / ".venv").exists()
+
+    run([sys.executable, "-m", "venv", ".venv"], dest, 120)
+    bindir = dest / ".venv" / ("Scripts" if os.name == "nt" else "bin")
+    python = bindir / ("python.exe" if os.name == "nt" else "python")
+    run([python, "-m", "pip", "install", "--require-hashes", "--no-deps", "-r", "requirements.lock"], dest, 600)
+    run([python, "-m", "pip", "install", "-e", ".[dev]"], dest, 600)
+
+    shown = run([python, "-c", "import jobhq, jobhq.app; print(jobhq.__file__)"], dest, 120)
+    loaded = Path(shown.stdout.strip().splitlines()[-1]).resolve()
+    assert loaded.is_relative_to((dest / "src" / "jobhq").resolve()), loaded
+    assert (bindir / ("jobhq.exe" if os.name == "nt" else "jobhq")).exists()
+
+
 @pytest.mark.skipif(os.environ.get(FLAG) != "1" or not shutil.which("uv"),
                     reason=f"needs {FLAG}=1 and uv on PATH (missing: "
                            f"{', '.join(x for x, ok in ((FLAG + '=1', os.environ.get(FLAG) == '1'), ('uv', shutil.which('uv'))) if not ok)})")
 @pytest.mark.integration
-def test_development_install_on_a_clean_clone(tmp_path):
+def test_readme_development_install_on_a_clean_clone(tmp_path):
     install = readme_install_line((ROOT / "README.md").read_text())
     clone = tmp_path / "clone"
     clone.mkdir()
@@ -77,7 +122,7 @@ def test_development_install_on_a_clean_clone(tmp_path):
     env = {k: v for k, v in os.environ.items() if k not in {"VIRTUAL_ENV", "PYTHONPATH", FLAG} and not k.startswith("JOBHQ_")}
     # Drop PATH entries that belong to the Python running this test (its venv's bin), so the clone's own .venv/bin is the only
     # source of jobhq and pytest. If a first real run finds the wrong jobhq, look here.
-    env["PATH"] =os.pathsep.join(p for p in env.get("PATH", "").split(os.pathsep) if Path(p).parent != Path(sys.prefix))
+    env["PATH"] = os.pathsep.join(p for p in env.get("PATH", "").split(os.pathsep) if Path(p).parent != Path(sys.prefix))
     env["UV_PROJECT_ENVIRONMENT"] = str(clone / ".venv")
     venv_bin = clone / ".venv" / "bin"
     app_env = {**env, **make_env(tmp_path)}
