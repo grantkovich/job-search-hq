@@ -4,6 +4,7 @@ Security fixes are listed here as well as in each release's notes, as [SECURITY.
 
 ## Unreleased
 
+- **Design for an Open in Cloud Shell button:** [cloud-shell-button.md](docs/cloud-shell-button.md) proposes a one-click button with a guided tutorial over the unchanged installer, and says why a hosted setup page and prebuilt images wait. Nothing is built yet.
 - **Claude or ChatGPT:** every copy, on a server or your own computer, can use Claude or the person's own ChatGPT Plus or Pro plan, and switch in Settings. ChatGPT runs through OpenAI's Codex in a separate, locked-down container per person that holds only their sign-in, and they sign in themselves from Settings with OpenAI's device sign-in. Existing server copies get their Codex container on the next update. Servers set up before this release run an older `jobsctl` that can't install itself, so update them once with `sudo git -C /srv/jobhq/repo pull --ff-only && sudo install -m 0755 /srv/jobhq/repo/scripts/jobsctl /usr/local/bin/jobsctl && sudo jobsctl update`; from then on, `sudo jobsctl update` installs the new `jobsctl` by itself. On your own computer, run `update`, then `start` once. `add-user --no-chatgpt` leaves it out. See [security.md](docs/security.md#known-limits) first: OpenAI hasn't confirmed this use of a plan.
 - **Test the AI:** the Settings button that was **Test Claude** checks whichever AI is chosen.
 

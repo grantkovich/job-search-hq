@@ -19,6 +19,7 @@ Job Search HQ began as a personal Claude Code setup: a repository of CSVs and sk
 | Address | Free `NAME.<ip>.sslip.io` by default; own domain optional | Real HTTPS without buying a domain |
 | Images | Built on the server by default; prebuilt multi-arch images on ghcr.io per release, pinned by version or digest | Faster installs, and the e2-micro shouldn't have to build |
 | Your own computer | `scripts/local.sh` and `local.cmd` run the same image under Docker Desktop at `http://localhost:8000`, one copy, no Caddy, data in a Docker volume, `JOBHQ_LOCAL=on` | No server or domain to pay for; a Docker volume because SQLite's locking isn't reliable on Windows and Mac shared folders |
+| Easier setup | Add an Open in Cloud Shell button with a guided tutorial over the unchanged installer; no hosted setup page, no prebuilt machine images yet. Design only so far: [cloud-shell-button.md](cloud-shell-button.md) | Removes the paste step without a new service holding Google Cloud access |
 | LinkedIn | No API, no scraping. Outreach drafts messages the person sends themselves | Makes a Premium trial useful without breaking LinkedIn's terms |
 
 ## Layout
