@@ -5,7 +5,7 @@ from pathlib import Path
 import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
-# GitHub only reads the forms from .github/ISSUE_TEMPLATE. Until the maintainer moves them there (docs/repo-page.md, step 1),
+# GitHub only reads the forms from .github/ISSUE_TEMPLATE. They live there now;
 # they wait in docs/issue-forms, so check whichever of the two holds them.
 LIVE_FORMS = ROOT / ".github" / "ISSUE_TEMPLATE"
 FORMS = LIVE_FORMS if LIVE_FORMS.is_dir() else ROOT / "docs" / "issue-forms"

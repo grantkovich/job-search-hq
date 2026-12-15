@@ -2,15 +2,7 @@
 
 The maintainer's checklist for the parts of the GitHub page the code can't set by itself. About 25 minutes plus the recording, once this is on `main`.
 
-## 1. Turn on the issue forms
-
-GitHub only reads issue forms from `.github/ISSUE_TEMPLATE/`, and they are waiting in [docs/issue-forms](issue-forms). Move all three (`bug_report.yml`, `feature_request.yml`, `config.yml`):
-
-1. On GitHub, open the file in `docs/issue-forms` and choose the pencil (**Edit**).
-2. In the file name box at the top, replace the name with `../../.github/ISSUE_TEMPLATE/` followed by the same file name. The path above the box changes as you type.
-3. Choose **Commit changes**.
-
-## 2. Description, website and topics
+## 1. Description, website and topics
 
 On the [repo page](https://github.com/grantkovich/job-search-hq), choose the gear next to **About**. Paste the description and website, add the topics (paste one, press Enter), and save.
 
@@ -45,7 +37,7 @@ https://github.com/grantkovich/job-search-hq/blob/main/docs/start-here.md
 - sqlite
 - docker
 
-## 3. Social preview image
+## 2. Social preview image
 
 This is the card people see when the link is shared. **Settings → General → Social preview → Edit → Upload an image.**
 
@@ -53,7 +45,7 @@ This is the card people see when the link is shared. **Settings → General → 
 - **Words:** "Job Search HQ", then "Your own private AI job search assistant", then "About $20 a month · Claude or ChatGPT".
 - **Picture:** the screenshot in `docs/images/today-and-role.png`, or part of it, large enough to read. No Claude, OpenAI, Google or LinkedIn logos.
 
-## 4. 60-second tour GIF
+## 3. 60-second tour GIF
 
 **Use a copy with a made-up person.** Never record your own job search: the GIF is public. Use an invented name, employers and postings, and hide the address bar, bookmarks and notifications.
 
@@ -74,7 +66,7 @@ To add it: on GitHub, open `docs/images`, choose **Add file → Upload files**, 
 ![A 60-second tour of Job Search HQ with a made-up job seeker](docs/images/tour.gif)
 ```
 
-## 5. Release notes, for every version
+## 4. Release notes, for every version
 
 [Releases](https://github.com/grantkovich/job-search-hq/releases) → **Draft a new release** → pick the version's tag → title it with the version → paste that version's section of [CHANGELOG.md](../CHANGELOG.md) → **Publish release**. Links like `docs/local.md` don't work in release notes, so use the full address.
 
@@ -86,7 +78,7 @@ For **0.2.0**, pick the tag `v0.2.0`, title it `0.2.0`, and paste:
 Built by Grant Kovich. Started from Mads Lorentzen's [ai-job-search](https://github.com/ai-job-search-dev/ai-job-search) (MIT).
 ```
 
-## 6. Check it
+## 5. Check it
 
 - **Settings → Code security → Private vulnerability reporting** is on, so the security link in the new issue chooser works.
 - The repo page shows the description, topics and tour.
