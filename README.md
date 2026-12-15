@@ -77,6 +77,7 @@ More test layers, each skipped unless switched on:
 
 | Layer | Run with | What it covers |
 |---|---|---|
+| Clean install | `JOBHQ_CLEAN_INSTALL=1 pytest tests/test_clean_install.py` (needs `uv` and internet) | Clones the committed code into an empty folder, runs the install line above as written, then `jobhq check` and `pytest` from the new environment |
 | Browser | `pip install playwright && playwright install chromium`, then `pytest tests/e2e` | Every flow in Chromium against a live server with the worker running, plus cross-site, framing and stored-script attacks |
 | Real Claude | `JOBHQ_LIVE_CLAUDE=login pytest tests/live` (or set `ANTHROPIC_API_KEY`) | Each AI task end to end, tool use, prompt injection, no shell, file or web access, budget cap |
 | Voice | `JOBHQ_LIVE_VOICE=clip.m4a pytest tests/live/test_voice.py` | ffmpeg and faster-whisper transcription, with temp audio removed |
