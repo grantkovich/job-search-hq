@@ -46,8 +46,21 @@ def pypi_reachable(host="pypi.org", port=443, timeout=5):
         return False
 
 
+def clean_env():
+    return {k: v for k, v in os.environ.items() if k not in ("PYTHONPATH", "VIRTUAL_ENV", "PYTHONHOME")}
+
+
+def assert_jobhq_loads_from(python, src_dir, cwd, env):
+    """`python` imports jobhq from inside `src_dir`, not from some other install."""
+    command = [str(python), "-c", "import jobhq, jobhq.app; print(jobhq.__file__)"]
+    shown = subprocess.run(command, cwd=cwd, env=env, capture_output=True, text=True, timeout=120)
+    assert shown.returncode == 0, f"import jobhq failed:\n{shown.stderr[-2000:]}"
+    loaded = Path(shown.stdout.strip().splitlines()[-1]).resolve()
+    assert loaded.is_relative_to(src_dir.resolve()), f"jobhq loaded from {loaded}, not from {src_dir}"
+
+
 def run(cmd, cwd, timeout):
-    env = {k: v for k, v in os.environ.items() if k not in ("PYTHONPATH", "VIRTUAL_ENV", "PYTHONHOME")}
+    env = clean_env()
     result = subprocess.run(cmd, cwd=cwd, env=env, capture_output=True, text=True, timeout=timeout)
     assert result.returncode == 0, f"{' '.join(map(str, cmd))} failed:\n{result.stdout[-2000:]}\n{result.stderr[-2000:]}"
     return result
@@ -84,6 +97,18 @@ def test_pypi_check_reports_an_unreachable_address():
     assert pypi_reachable(host="192.0.2.1", port=443, timeout=0.5) is False
 
 
+def test_jobhq_location_check_accepts_the_right_folder_and_rejects_another(tmp_path):
+    package = tmp_path / "src" / "jobhq"
+    package.mkdir(parents=True)
+    (package / "__init__.py").write_text("")
+    (package / "app.py").write_text("")
+    env = {**os.environ, "PYTHONPATH": str(tmp_path / "src")}
+
+    assert_jobhq_loads_from(sys.executable, package, tmp_path, env)
+    with pytest.raises(AssertionError, match=re.escape(str((package / "__init__.py").resolve()))):
+        assert_jobhq_loads_from(sys.executable, tmp_path / "elsewhere", tmp_path, env)
+
+
 def test_development_install_on_a_clean_clone(tmp_path):
     if not pypi_reachable():
         pytest.skip("needs network access to PyPI")
@@ -101,9 +126,7 @@ def test_development_install_on_a_clean_clone(tmp_path):
     run([python, "-m", "pip", "install", "--require-hashes", "--no-deps", "-r", "requirements.lock"], dest, 600)
     run([python, "-m", "pip", "install", "-e", ".[dev]"], dest, 600)
 
-    shown = run([python, "-c", "import jobhq, jobhq.app; print(jobhq.__file__)"], dest, 120)
-    loaded = Path(shown.stdout.strip().splitlines()[-1]).resolve()
-    assert loaded.is_relative_to((dest / "src" / "jobhq").resolve()), loaded
+    assert_jobhq_loads_from(python, dest / "src" / "jobhq", dest, clean_env())
     assert (bindir / ("jobhq.exe" if os.name == "nt" else "jobhq")).exists()
 
 
@@ -129,6 +152,7 @@ def test_readme_development_install_on_a_clean_clone(tmp_path):
     done = dict(run_steps([("install", install)], clone, env))
     assert done["install"].returncode == 0
     assert (venv_bin / "python").exists()
+    assert_jobhq_loads_from(venv_bin / "python", clone / "src" / "jobhq", clone, env)
     steps = [("start: jobhq check", [str(venv_bin / "jobhq"), "check"])]
     checked = dict(run_steps(steps, clone, app_env))
     assert checked["start: jobhq check"].stdout.startswith("OK:")
