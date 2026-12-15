@@ -5,10 +5,8 @@ from pathlib import Path
 import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
-# GitHub only reads the forms from .github/ISSUE_TEMPLATE. They live there now;
-# they wait in docs/issue-forms, so check whichever of the two holds them.
-LIVE_FORMS = ROOT / ".github" / "ISSUE_TEMPLATE"
-FORMS = LIVE_FORMS if LIVE_FORMS.is_dir() else ROOT / "docs" / "issue-forms"
+# GitHub only reads the forms from .github/ISSUE_TEMPLATE, so that is the only place checked.
+FORMS = ROOT / ".github" / "ISSUE_TEMPLATE"
 
 
 def relative_links(path):
