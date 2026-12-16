@@ -86,6 +86,10 @@ More test layers, each skipped unless switched on:
 
 Run locally without Google by testing through `pytest`. A local run needs a real Google OAuth client with `http://localhost:8000/auth/callback` as a redirect URI: `scripts/local.sh setup` with `JOBHQ_LOCAL_BUILD=1` builds and runs this folder's code that way ([docs/local.md](docs/local.md)).
 
+## Contributing
+
+Found a bug or have an idea? [CONTRIBUTING.md](CONTRIBUTING.md) says how to report it or send a change.
+
 ## Credits
 
 Built by [Grant Kovich](https://www.linkedin.com/in/grantkovich/), who turned his own Claude Code job-search setup into something anyone can run. It started from Mads Lorentzen's [ai-job-search](https://github.com/ai-job-search-dev/ai-job-search) Claude Code framework (MIT). Released under the MIT License; see [LICENSE](LICENSE).

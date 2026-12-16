@@ -1,0 +1,50 @@
+name: Bug report
+description: Something in Job Search HQ is broken or behaves oddly.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **This page is public.** Don't paste personal data (names, emails, employers, resume text), tokens, keys, passwords, or anything from your settings files. Check screenshots too.
+
+        Found a security problem? Don't post it here: use **Report a vulnerability** on the Security tab.
+  - type: dropdown
+    id: where
+    attributes:
+      label: Where does the app run?
+      options:
+        - Cloud server
+        - Own computer (Docker Desktop)
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: "In the job-search-hq folder, run `git log -1 --oneline` (on a server: `sudo git -C /srv/jobhq/repo log -1 --oneline`). If you can't, write when you last updated."
+    validations:
+      required: true
+  - type: dropdown
+    id: ai
+    attributes:
+      label: Which AI does your copy use?
+      options:
+        - Claude
+        - ChatGPT
+        - Not sure, or not set up yet
+    validations:
+      required: true
+  - type: input
+    id: device
+    attributes:
+      label: Device and browser
+      placeholder: "For example: iPhone 15, Safari"
+    validations:
+      required: true
+  - type: textarea
+    id: what_happened
+    attributes:
+      label: What happened?
+      description: What you did, what you expected, and what you saw instead. Include any error message, with personal details removed.
+    validations:
+      required: true
