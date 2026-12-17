@@ -16,6 +16,28 @@ Every change is logged with Undo.
 
 Public boards: Greenhouse, Lever and Ashby publish open JSON APIs for each company's
 board. No scraping anywhere.
+
+Google Workspace AI Tools Addendum (takes effect 2027-02-01), HQ-37
+Decision: (a) keep the Gmail REST API.
+Reason: the addendum says a tool that "is or is driven by" an AI agent or model must use
+  Google's MCP servers. Here plain scheduled code drives the fetch: a fixed search
+  (SEARCH) and messages.get on the ids it returns, hourly 07:00-22:00. Haiku (ai/tasks.py
+  classify_email) only labels one email that code already fetched, with no tools, and never
+  chooses or makes a Gmail call. If the model ever decides what to read, move to
+  (b) Gmail MCP (https://gmailmcp.googleapis.com/mcp/v1, Developer Preview) and stay
+  under 5,000 requests per day per project.
+Sources: https://workspace.google.com/terms/ai-tools
+  https://developers.google.com/workspace/guides/quota-usage-tiers
+  https://developers.google.com/workspace/guides/configure-mcp-servers
+Re-read: 2026-11-25 (card facts; the builder could not open Google's pages on 2026-12-16, so
+  clause 1 and the MCP guide should be re-read before 2027-02-01).
+Tier: keep every Google Cloud project on Standard (free, never bills). Never turn on Scaled:
+  it bills from 2027-04-01 and bills MCP calls from the first request.
+Other addendum rules, checked against the code:
+- Stored mail data is deleted on disconnect or revoked access (forget_mail_data below).
+- Derived data (embeddings, profiles, memory indexes): none is made from Gmail. inbox_items
+  keeps only sender, subject and outcome, and is deleted with the rest.
+- No Gmail data is used to train a model or build evaluation sets.
 """
 from __future__ import annotations
 
@@ -88,6 +110,13 @@ class GmailError(Exception):
     pass
 
 
+def forget_mail_data(ctx: Ctx) -> None:
+    """Google's addendum: saved mail data goes when Gmail is disconnected or access ends. Roles and the audit log stay."""
+    ctx.db.run("DELETE FROM inbox_items")
+    ctx.settings.delete("gmail_last_check")
+    ctx.settings.delete("gmail_status")
+
+
 # ------------------------------------------------------------------ Gmail
 
 class Gmail:
@@ -109,6 +138,7 @@ class Gmail:
                                                        "refresh_token": refresh, "grant_type": "refresh_token"})
         if response.status_code == 400 and "invalid_grant" in response.text:
             self.ctx.settings.delete("gmail_refresh_token")
+            forget_mail_data(self.ctx)
             self.ctx.settings.set("gmail_status", "Google ended Gmail access, so new job alerts and emails aren't coming in. "
                                                   "Connect it again on the Setup page; it takes a few seconds.")
             try:  # once per disconnect: the token is gone now, so later checks stop at "isn't connected"

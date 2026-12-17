@@ -126,6 +126,8 @@ If you see an overview page with no **Get started** button, the app is already r
 3. Paste both into the installer. **Google shows the secret only this once**, so keep the box open (or choose **Download JSON**) until you have. Treat the secret like a password. Nothing appears on screen as you paste the secret; that's on purpose. Paste once, then press Enter. If the paste looks wrong (empty, pasted twice, or with a space in it), the setup says so and asks again.
 4. **Then wait 10 to 25 minutes.** After "Saved.", the setup builds the app on the server. That's the long wait, and the screen doesn't change during it. Don't press anything until it moves on to `7/7  Claude or ChatGPT`.
 
+**Keep your project on the Standard tier.** Google's Workspace usage dashboard for your project should say **Current tier: Standard**. Standard is free and never bills. Never turn on Scaled: it starts billing on April 1, 2027.
+
 **Lost the secret?** If you closed Google's box before pasting it, or Cloud Shell closed: on the Clients page, open **Job Search HQ**, choose **Add secret**, copy the new secret, and run the setup again. The setup gives the same advice if the server couldn't save the sign-in settings.
 
 **Adding another person later:** the installer and `jobsctl add-user` print both steps:
