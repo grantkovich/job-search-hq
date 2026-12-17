@@ -569,10 +569,13 @@ def chat_new(request: Request):
     return redirect(request, f"/chat?t={tid}")
 
 
+CHAT_MESSAGE_LIMIT = 6000
+
+
 @router.post("/chat/{thread_id}/send", response_class=HTMLResponse, dependencies=signed_in)
 async def chat_send(request: Request, thread_id: int):
     ctx, f = ctx_of(request), await form(request)
-    text = str(f.get("text", "")).strip()[:6000]
+    text = str(f.get("text", "")).strip()
     thread = ctx.db.one("SELECT * FROM chat_threads WHERE id = ?", (thread_id,))
     if not thread:
         raise not_found()
@@ -580,6 +583,8 @@ async def chat_send(request: Request, thread_id: int):
         return error("Write a message first.")
     if not ctx.claude_ready():
         return error("Connect Claude or ChatGPT in Settings first.")
+    if len(text) > CHAT_MESSAGE_LIMIT:
+        return error(f"Your message is over {CHAT_MESSAGE_LIMIT:,} characters ({len(text):,}). Trim it and send again.")
     if ctx.db.one("SELECT 1 FROM chat_messages WHERE thread_id = ? AND status = 'pending'", (thread_id,)):
         return error("Wait for the current reply to finish.")
     now = time.time()

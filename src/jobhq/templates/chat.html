@@ -20,7 +20,7 @@
         placeholder="{{ 'Type your answer…' if kind == 'interview' else 'Message…' }}" required data-enter-sends></textarea>
       <button class="btn primary">Send</button>
     </form>
-    <p class="muted small composer-hint" id="composer-hint">Enter sends. Shift+Enter starts a new line.</p>
+    <p class="muted small composer-hint" id="composer-hint">Enter sends. Shift+Enter starts a new line. Up to 6,000 characters.</p>
     {% if kind == 'interview' and questions %}
     <details class="card"><summary><strong>Open questions about tools from your roles ({{ questions|length }})</strong></summary>
       <ul class="list">{% for q in questions %}
