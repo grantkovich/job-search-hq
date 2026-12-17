@@ -171,3 +171,29 @@ def test_settings_validate_credentials(client, ctx):
     assert ctx.settings.get("claude_api_key") == "sk-ant-real"
     assert ctx.settings.get("monthly_budget_usd") == 1000.0 and ctx.settings.get("model") == "claude-opus-5-5"
     assert "sk-ant-real" not in client.get("/settings").text
+
+
+def test_over_long_message_is_refused_not_cut(client, ctx, runner, app):
+    connect_claude(ctx)
+    tid = thread_id(client)
+    response = send(client, tid, "x" * 7000)
+    assert response.status_code == 400
+    assert "6,000" in response.headers["hx-trigger"] and "7,000" in response.headers["hx-trigger"]
+    assert ctx.db.all("SELECT * FROM chat_messages WHERE thread_id = ?", (tid,)) == []
+    asyncio.run(drain(app))
+    assert runner.calls == []
+
+
+def test_message_of_exactly_the_limit_is_stored_in_full(client, ctx):
+    connect_claude(ctx)
+    tid = thread_id(client)
+    assert send(client, tid, "y" * 6000).status_code == 200
+    row = ctx.db.one("SELECT content FROM chat_messages WHERE thread_id = ? AND role = 'user'", (tid,))
+    assert row["content"] == "y" * 6000
+
+
+def test_chat_and_interview_pages_state_the_limit(client):
+    for path in ("/chat", "/interview"):
+        page = client.get(path).text
+        assert "6,000 characters" in page
+        assert not re.search(r"<textarea[^>]*maxlength", page)
