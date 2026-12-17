@@ -21,7 +21,7 @@ from .. import trials as trials_mod
 from ..ai import tasks
 from ..ai.runner import MODELS, AIUnavailable
 from ..auth import GMAIL_SCOPE, STATE_TTL_S, AuthError, cookie_name, flow_cookie_name
-from ..intake import FetchError, fetch_posting, posting_url
+from ..intake import FetchError, fetch_posting, forget_mail_data, posting_url
 from ..notify import PRESETS, ReminderError, preset_due
 from ..outreach import KINDS as OUTREACH_KINDS
 from ..outreach import Outreach, OutreachError
@@ -215,6 +215,7 @@ def gmail_disconnect(request: Request):
     if token:
         ctx.google.revoke(token)
     ctx.settings.delete("gmail_refresh_token")
+    forget_mail_data(ctx)
     return refresh(request, "Gmail disconnected.")
 
 
