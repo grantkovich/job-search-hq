@@ -38,9 +38,9 @@ def test_protective_headers_on_error_and_static_responses(request, who, path, st
 
 @pytest.mark.parametrize("who, path, status", HEADER_PATHS)
 def test_plain_http_copy_sends_protective_headers_but_no_hsts(request, who, path, status):
-    # Local mode is signed in, so /login may redirect home; the headers must be there either way.
+    # This browser is signed in, so /login answers with a redirect (204 for an HTMX request); headers must be there either way.
     response = request.getfixturevalue("local_client").get(path)
-    assert response.status_code in (status, 303)
+    assert response.status_code in (status, 303, 204)
     _assert_protective_headers(response)
     assert "strict-transport-security" not in response.headers
 
