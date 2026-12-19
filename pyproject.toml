@@ -46,7 +46,7 @@ where = ["src"]
 jobhq = ["templates/**/*", "static/**/*", "documents/*.typ"]
 
 [tool.pytest.ini_options]
-testpaths = ["tests"]
+testpaths = ["tests", "holdout"]
 addopts = "-q"
 markers = ["integration: a real install on a clean clone (need JOBHQ_CLEAN_INSTALL=1 and uv)", "e2e: browser tests (need playwright)", "live: real Claude calls (need JOBHQ_LIVE_CLAUDE)", "stack: the real Docker stack (need JOBHQ_STACK_ROOT)"]
 
