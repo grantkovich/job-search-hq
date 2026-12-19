@@ -126,3 +126,83 @@ def test_markdown_from_ai_is_escaped():
     assert 'href="javascript' not in html  # left as plain text, never a link
     assert "<img" not in html  # images are off, so nothing loads without a click
     assert 'href="https://example.com"' in html and 'rel="noopener noreferrer nofollow"' in html
+
+
+SECRET_MARKERS = ("[core]", "ref: refs/", "JOBHQ_", "SECRET")
+
+
+def _assert_nothing_served(response):
+    assert response.status_code in (404, 401, 303)
+    if response.status_code == 303:
+        assert response.headers["location"].startswith("/login")
+    assert not any(marker in response.text for marker in SECRET_MARKERS)
+
+
+@pytest.mark.parametrize("path", ["/.git/config", "/.git/HEAD", "/.env"])
+def test_git_and_env_files_are_not_served_signed_out(anon, path):
+    _assert_nothing_served(anon.get(path))
+
+
+@pytest.mark.parametrize("path", ["/.git/config", "/.git/HEAD", "/.env"])
+def test_git_and_env_files_are_not_served_signed_in(client, path):
+    response = client.get(path)
+    assert response.status_code == 404
+    _assert_nothing_served(response)
+
+
+@pytest.fixture
+def planted_env():
+    """A .env one folder above the static folder, so a path that climbs out of /static would find it."""
+    from jobhq.app import STATIC
+    target = STATIC.parent / ".env"
+    assert not target.exists()
+    target.write_text("JOBHQ_SECRET=planted-marker-do-not-serve\n")
+    try:
+        yield "planted-marker-do-not-serve"
+    finally:
+        target.unlink()
+
+
+def _raw_get(app, path, cookie=None):
+    """Send the path exactly as written; httpx would fold '/static/../.env' into '/.env' first."""
+    import asyncio
+    sent = {}
+    headers = [(b"host", b"me.example.test")] + ([(b"cookie", cookie.encode())] if cookie else [])
+    scope = {"type": "http", "asgi": {"version": "3.0"}, "http_version": "1.1", "method": "GET", "scheme": "https",
+             "path": path, "raw_path": path.encode(), "query_string": b"", "headers": headers,
+             "client": ("127.0.0.1", 1), "server": ("me.example.test", 443), "root_path": ""}
+
+    async def receive():
+        return {"type": "http.request", "body": b"", "more_body": False}
+
+    async def send(message):
+        if message["type"] == "http.response.start":
+            sent["status"] = message["status"]
+        elif message["type"] == "http.response.body":
+            sent["body"] = sent.get("body", b"") + message.get("body", b"")
+
+    asyncio.run(app(scope, receive, send))
+    return sent
+
+
+TRAVERSAL_PATHS = ["/static/../.env", "/static/%2e%2e/.env", "/static/..%2f.env", "/static/%2e%2e%2f.env"]
+
+
+@pytest.mark.parametrize("path", TRAVERSAL_PATHS)
+def test_static_traversal_to_env_is_refused_signed_out(app, anon, planted_env, path):
+    sent = _raw_get(app, path)
+    assert sent["status"] in (404, 401, 303)
+    assert planted_env.encode() not in sent.get("body", b"")
+    _assert_nothing_served(anon.get(path))
+
+
+@pytest.mark.parametrize("path", TRAVERSAL_PATHS)
+def test_static_traversal_to_env_is_refused_signed_in(app, client, planted_env, path):
+    cookie = "; ".join(f"{c.name}={c.value}" for c in client.cookies.jar)
+    sent = _raw_get(app, path, cookie)
+    assert sent["status"] in (404, 401, 303)
+    assert planted_env.encode() not in sent.get("body", b"")
+    response = client.get(path)
+    assert response.status_code == 404
+    _assert_nothing_served(response)
+    assert planted_env not in response.text
