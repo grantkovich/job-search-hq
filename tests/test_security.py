@@ -3,6 +3,8 @@ import pytest
 from jobhq.auth import cookie_name
 from jobhq.security import RateLimiter
 
+from .test_local import local_client  # noqa: F401  (the plain-http app, shared with the local-mode tests)
+
 
 def test_security_headers_on_every_response(anon):
     response = anon.get("/login")
@@ -14,6 +16,33 @@ def test_security_headers_on_every_response(anon):
     assert "max-age=31536000" in response.headers["strict-transport-security"]
     assert response.headers["cache-control"] == "no-store"
     assert "microphone=(self)" in response.headers["permissions-policy"]
+
+
+HEADER_PATHS = [("client", "/no-such-page", 404), ("anon", "/static/app.css", 200),
+                ("anon", "/healthz", 200), ("anon", "/login", 200)]
+
+
+def _assert_protective_headers(response):
+    assert response.headers["x-content-type-options"] == "nosniff"
+    assert response.headers["x-frame-options"] == "DENY"
+    assert "frame-ancestors 'none'" in response.headers["content-security-policy"]
+
+
+@pytest.mark.parametrize("who, path, status", HEADER_PATHS)
+def test_protective_headers_on_error_and_static_responses(request, who, path, status):
+    response = request.getfixturevalue(who).get(path)
+    assert response.status_code == status
+    _assert_protective_headers(response)
+    assert "max-age=31536000" in response.headers["strict-transport-security"]
+
+
+@pytest.mark.parametrize("who, path, status", HEADER_PATHS)
+def test_plain_http_copy_sends_protective_headers_but_no_hsts(request, who, path, status):
+    # This browser is signed in, so /login answers with a redirect (204 for an HTMX request); headers must be there either way.
+    response = request.getfixturevalue("local_client").get(path)
+    assert response.status_code in (status, 303, 204)
+    _assert_protective_headers(response)
+    assert "strict-transport-security" not in response.headers
 
 
 def test_static_files_can_be_cached(anon):
