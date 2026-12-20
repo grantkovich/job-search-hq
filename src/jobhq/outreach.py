@@ -7,6 +7,7 @@ follow-up reminder. A warm contact becomes the role's warm path, which moves it 
 """
 from __future__ import annotations
 
+import logging
 import re
 import time
 from datetime import datetime, timedelta
@@ -14,6 +15,8 @@ from datetime import datetime, timedelta
 from .ai.runner import AIUnavailable, untrusted
 from .context import Ctx
 from .roles import RoleError
+
+log = logging.getLogger(__name__)
 
 KINDS = {
     "connection_note": {"label": "Connection note", "limit": 200, "subject": False,
@@ -170,16 +173,19 @@ class Outreach:
             conn.execute("UPDATE outreach_messages SET status = 'sent', sent_on = ? WHERE id = ?", (today.isoformat(), message_id))
             conn.execute("UPDATE contacts SET status = 'sent', last_contacted = ?, updated = ? WHERE id = ?",
                          (today.isoformat(), time.time(), contact["id"]))
-        if contact["role_id"]:
+        role_id = contact["role_id"]
+        if role_id:
             try:
-                self.ctx.roles.add_event(contact["role_id"], "followup", today.isoformat(),
+                self.ctx.roles.add_event(role_id, "followup", today.isoformat(),
                                          f"{KINDS[msg['kind']]['label']} sent to {contact['name']}")
             except RoleError:
-                pass
+                # The role is gone: keep the send and the reminder, drop the dangling link. Ids only, no personal text.
+                log.warning("Message %s marked sent but its role %s no longer exists; no timeline event written", message_id, role_id)
+                role_id = None
         when = today + timedelta(days=FOLLOW_UP_DAYS)
         due = datetime(when.year, when.month, when.day, 9, 0, tzinfo=self.ctx.config.tz).timestamp()
         rid = self.ctx.reminders.set(f"Follow up with {contact['name']} at {contact['company'] or 'their company'} if they haven't replied",
-                                     due, contact["role_id"])
+                                     due, role_id)
         return {"reminder_id": rid, "due": due}
 
     def set_status(self, contact_id: int, status: str) -> None:
