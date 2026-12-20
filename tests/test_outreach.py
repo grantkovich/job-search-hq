@@ -1,4 +1,5 @@
 import asyncio
+import logging
 import re
 
 import pytest
@@ -41,19 +42,43 @@ def test_drafts_are_capped_and_use_untrusted_posting(ctx, role, runner):
     assert '<untrusted source="job posting">' in call["prompt"] and call["tools"] == []
 
 
-def test_mark_sent_logs_and_sets_a_follow_up(ctx, role):
+def test_mark_sent_logs_and_sets_a_follow_up(ctx, role, caplog):
     out = Outreach(ctx)
     cid = out.add(role, {"name": "Dana", "relation": "cold"})
     mid = ctx.db.run("INSERT INTO outreach_messages (contact_id, kind, body, created) VALUES (?, 'inmail', 'Hello', 0)", (cid,)).lastrowid
-    out.mark_sent(mid)
+    with caplog.at_level(logging.WARNING, logger="jobhq.outreach"):
+        out.mark_sent(mid)
+    assert not [r for r in caplog.records if r.name == "jobhq.outreach"]
     contact = out.get(cid)
     assert contact["status"] == "sent" and contact["last_contacted"]
     assert any("InMail sent to Dana" in e["text"] for e in ctx.roles.events(role))
-    assert any("Follow up with Dana" in r["text"] for r in ctx.reminders.pending())
+    assert any("Follow up with Dana" in r["text"] and r["role_id"] == role for r in ctx.reminders.pending())
     ctx.db.run("UPDATE contacts SET last_contacted = '2020-01-01' WHERE id = ?", (cid,))
     assert [c["id"] for c in out.follow_ups_due()] == [cid]
     out.set_status(cid, "replied")
     assert out.follow_ups_due() == []
+
+
+def test_mark_sent_survives_a_missing_role(ctx, role, caplog):
+    out = Outreach(ctx)
+    cid = out.add(role, {"name": "Dana Ruiz", "relation": "cold"})
+    mid = ctx.db.run("INSERT INTO outreach_messages (contact_id, kind, body, created) VALUES (?, 'inmail', 'Secret draft text', 0)",
+                     (cid,)).lastrowid
+    conn = ctx.db._conn()
+    conn.execute("PRAGMA foreign_keys = OFF")
+    conn.execute("UPDATE contacts SET role_id = 999999 WHERE id = ?", (cid,))
+    conn.execute("PRAGMA foreign_keys = ON")
+    with caplog.at_level(logging.WARNING, logger="jobhq.outreach"):
+        result = out.mark_sent(mid)
+    assert out.get(cid)["status"] == "sent"
+    assert ctx.db.value("SELECT status FROM outreach_messages WHERE id = ?", (mid,)) == "sent"
+    reminder = ctx.db.one("SELECT * FROM reminders WHERE id = ?", (result["reminder_id"],))
+    assert "Follow up with Dana Ruiz" in reminder["text"] and reminder["status"] == "pending" and reminder["role_id"] is None
+    records = [r for r in caplog.records if r.name == "jobhq.outreach" and r.levelno == logging.WARNING]
+    assert len(records) == 1
+    text = records[0].getMessage()
+    assert "999999" in text and str(mid) in text
+    assert "Dana" not in text and "Secret draft text" not in text
 
 
 def test_outreach_through_the_routes(client, ctx, role, runner, app):
