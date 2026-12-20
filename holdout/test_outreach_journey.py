@@ -13,7 +13,7 @@ from tests.conftest import BASE, drain
 
 POSTING = ("Northwind Health is hiring a Marketing Operations Manager to run our campaign stack, own lead routing and reporting, "
            "and work with sales on pipeline quality. You will manage Marketo and Looker, build dashboards, and keep data clean. ") * 2
-NOTE = "Hi Dana, I'm applying for the Marketing Operations Manager role at Northwind and would value connecting."
+NOTE = "Hi Dana, I am applying for the Marketing Operations Manager role at Northwind and would value connecting."
 
 
 def test_draft_outreach_mark_sent_and_get_a_follow_up_reminder(anon, google, ctx, runner, app):
