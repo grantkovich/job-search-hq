@@ -164,28 +164,32 @@ class Outreach:
         self.db.run("UPDATE outreach_messages SET subject = ?, body = ? WHERE id = ?", (subject.strip()[:120], body.strip()[:limit], message_id))
 
     def mark_sent(self, message_id: int) -> dict:
-        msg = self.db.one("SELECT * FROM outreach_messages WHERE id = ?", (message_id,))
-        if not msg:
-            raise OutreachError("That draft doesn't exist.")
-        contact = self.get(msg["contact_id"])
+        """Record a send once. A repeat (double tap, stale page) changes nothing and returns {"already_sent": True}."""
         today = datetime.now(self.ctx.config.tz).date()
+        # One write transaction: a second tap waits and then sees 'sent', and a failure leaves nothing half done to block a retry.
         with self.db.tx() as conn:
+            msg = self.db.one("SELECT * FROM outreach_messages WHERE id = ?", (message_id,))
+            if not msg:
+                raise OutreachError("That draft doesn't exist.")
+            if msg["status"] == "sent":
+                return {"already_sent": True}
+            contact = self.get(msg["contact_id"])
             conn.execute("UPDATE outreach_messages SET status = 'sent', sent_on = ? WHERE id = ?", (today.isoformat(), message_id))
             conn.execute("UPDATE contacts SET status = 'sent', last_contacted = ?, updated = ? WHERE id = ?",
                          (today.isoformat(), time.time(), contact["id"]))
-        role_id = contact["role_id"]
-        if role_id:
-            try:
-                self.ctx.roles.add_event(role_id, "followup", today.isoformat(),
-                                         f"{KINDS[msg['kind']]['label']} sent to {contact['name']}")
-            except RoleError:
-                # The role is gone: keep the send and the reminder, drop the dangling link. Ids only, no personal text.
-                log.warning("Message %s marked sent but its role %s no longer exists; no timeline event written", message_id, role_id)
-                role_id = None
-        when = today + timedelta(days=FOLLOW_UP_DAYS)
-        due = datetime(when.year, when.month, when.day, 9, 0, tzinfo=self.ctx.config.tz).timestamp()
-        rid = self.ctx.reminders.set(f"Follow up with {contact['name']} at {contact['company'] or 'their company'} if they haven't replied",
-                                     due, role_id)
+            role_id = contact["role_id"]
+            if role_id:
+                try:
+                    self.ctx.roles.add_event(role_id, "followup", today.isoformat(),
+                                             f"{KINDS[msg['kind']]['label']} sent to {contact['name']}")
+                except RoleError:
+                    # The role is gone: keep the send and the reminder, drop the dangling link. Ids only, no personal text.
+                    log.warning("Message %s marked sent but its role %s no longer exists; no timeline event written", message_id, role_id)
+                    role_id = None
+            when = today + timedelta(days=FOLLOW_UP_DAYS)
+            due = datetime(when.year, when.month, when.day, 9, 0, tzinfo=self.ctx.config.tz).timestamp()
+            rid = self.ctx.reminders.set(f"Follow up with {contact['name']} at {contact['company'] or 'their company'} if they haven't replied",
+                                         due, role_id)
         return {"reminder_id": rid, "due": due}
 
     def set_status(self, contact_id: int, status: str) -> None:
