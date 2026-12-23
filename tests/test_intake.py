@@ -1,11 +1,13 @@
 import asyncio
+import logging
 import re
 from html import unescape
 
 import pytest
 
 from jobhq.ai.runner import Result
-from jobhq.intake import FetchError, Gmail, apply_email, board_jobs, check_inbox, fetch_posting, parse_alert, sender_matches
+from jobhq.intake import FetchError, Gmail, apply_email, board_jobs, check_boards, check_inbox, fetch_posting, parse_alert, sender_matches
+from jobhq.roles import RoleError
 
 from .conftest import gmail_message
 
@@ -61,6 +63,53 @@ def test_alert_email_adds_roles_once(ctx, google):
     assert {r["company"] for r in ctx.roles.all()} == {"Acme Health", "Globex"}
     assert all(r["source"] == "linkedin" and r["status"] == "saved" for r in ctx.roles.all())
     assert asyncio.run(check_inbox(ctx, Gmail(ctx)))["new_roles"] == 0  # message already seen
+
+
+def reject_ref(monkeypatch, ctx, ref):
+    """Make roles.create raise RoleError for one job; every other job is saved for real."""
+    create = ctx.roles.create
+
+    def fake(fields, actor="user", source_ref=None):
+        if source_ref == ref:
+            raise RoleError("rejected")
+        return create(fields, actor=actor, source_ref=source_ref)
+    monkeypatch.setattr(ctx.roles, "create", fake)
+
+
+def intake_warnings(caplog):
+    return [r.getMessage() for r in caplog.records if r.name == "jobhq.intake" and r.levelno == logging.WARNING]
+
+
+def test_rejected_alert_job_is_logged_and_the_others_are_still_added(ctx, google, monkeypatch, caplog):
+    connect(ctx)
+    google.messages["m5aaaaaa"] = gmail_message("m5aaaaaa", "LinkedIn <jobalerts-noreply@linkedin.com>", "New jobs", LINKEDIN_ALERT)
+    reject_ref(monkeypatch, ctx, "linkedin:4012345678")
+    with caplog.at_level(logging.WARNING, logger="jobhq.intake"):
+        counts = asyncio.run(check_inbox(ctx, Gmail(ctx)))
+    assert [r["company"] for r in ctx.roles.all()] == ["Globex"]
+    assert counts["new_roles"] == 1
+    assert ctx.db.one("SELECT 1 FROM inbox_items WHERE message_id = 'm5aaaaaa'")
+    [message] = intake_warnings(caplog)
+    assert "linkedin:4012345678" in message and "linkedin" in message.replace("linkedin:4012345678", "")
+    for private in ("Senior Manager", "Acme Health", "Baltimore", "View job"):
+        assert private not in message
+
+
+def test_rejected_board_job_is_logged_and_the_others_are_still_added(ctx, google, monkeypatch, caplog):
+    ctx.db.run("INSERT INTO watch_companies (name, board, slug, keywords) VALUES ('Acme', 'greenhouse', 'acme', '')")
+    google.board_payloads = {"https://boards-api.greenhouse.io/v1/boards/acme/jobs": {"jobs": [
+        {"id": 7, "title": "Ops Lead"}, {"id": 8, "title": "RevOps Manager"}]}}
+    reject_ref(monkeypatch, ctx, "greenhouse:acme:7")
+    queued = []
+    monkeypatch.setattr(ctx.queue, "enqueue", lambda kind, payload, **kwargs: queued.append((kind, payload)))
+    with caplog.at_level(logging.WARNING, logger="jobhq.intake"):
+        assert check_boards(ctx) == {"added": 1}
+    [role] = ctx.roles.all()
+    assert role["title"] == "RevOps Manager"
+    assert queued == [("score", {"role_id": role["id"]})]
+    [message] = intake_warnings(caplog)
+    assert "greenhouse:acme:7" in message and "greenhouse" in message.replace("greenhouse:acme:7", "")
+    assert "Ops Lead" not in message
 
 
 def employer(runner, kind, company="Acme Health", date=""):

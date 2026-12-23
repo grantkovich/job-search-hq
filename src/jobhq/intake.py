@@ -367,8 +367,8 @@ async def check_inbox(ctx: Ctx, gmail: Gmail, days: int = 2) -> dict:
                     ctx.roles.create({"company": job["company"], "title": job["title"], "location": job["location"], "url": job["url"],
                                       "source": source}, actor="system", source_ref=job["ref"])
                     added += 1
-                except RoleError:
-                    continue
+                except RoleError:  # ids only: the title, company and email text stay out of the log
+                    log.warning("Couldn't save a %s alert entry as a role: %s", source, job["ref"])
             counts["alerts"] += 1
             counts["new_roles"] += added
             outcome = f"{added} new role{'s' if added != 1 else ''} from {source}"
@@ -436,7 +436,7 @@ def check_boards(ctx: Ctx) -> dict:
                 ctx.queue.enqueue("score", {"role_id": role_id}, dedupe=f"score:{role_id}")
                 added += 1
             except RoleError:
-                continue
+                log.warning("Couldn't save a %s board job as a role: %s", company["board"], job["ref"])
         ctx.db.run("UPDATE watch_companies SET last_checked = ? WHERE id = ?", (time.time(), company["id"]))
     return {"added": added}
 
