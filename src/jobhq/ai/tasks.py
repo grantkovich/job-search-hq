@@ -11,7 +11,7 @@ import time
 from ..context import Ctx
 from ..db import dumps, loads
 from ..roles import RoleError
-from .runner import Result, untrusted
+from .runner import AIUnavailable, Result, untrusted
 from .toolbox import Toolbox, today_line
 
 VOICE = ("Write plainly and briefly, like a sharp, warm career coach. No hype, no filler, no em dashes. "
@@ -347,7 +347,10 @@ async def grade_answer(ctx: Ctx, attempt_id: int) -> dict:
     prompt = (f"Question: {att['question']}\n{('Role: ' + untrusted('role', role['title'] + ' at ' + role['company'], 400)) if role else ''}\n{stats}\n"
               f"Answer ({att['via']}):\n{att['answer']}\n\nProfile:\n{ctx.profile.as_text(12_000)}"
               + (f"\n\nLast try scored {prev['total']}/20: {loads(prev['grade'], {}).get('fix', '')}" if prev else ""))
-    result = await ctx.runner.run("practice_grade", PRACTICE_SYSTEM, prompt, schema=GRADE_SCHEMA, max_turns=2, budget_usd=0.25)
+    try:
+        result = await ctx.runner.run("practice_grade", PRACTICE_SYSTEM, prompt, schema=GRADE_SCHEMA, max_turns=2, budget_usd=0.25)
+    except AIUnavailable as exc:
+        result = Result(ok=False, error=str(exc))
     if not result.ok:
         ctx.db.run("UPDATE practice_attempts SET status = 'failed', grade = ? WHERE id = ?", (dumps({"error": result.error}), attempt_id))
         return {"ok": False}
