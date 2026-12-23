@@ -1,11 +1,13 @@
 import asyncio
+import logging
 import re
 from html import unescape
 
+import httpx
 import pytest
 
 from jobhq.ai.runner import Result
-from jobhq.intake import FetchError, Gmail, apply_email, board_jobs, check_inbox, fetch_posting, parse_alert, sender_matches
+from jobhq.intake import FetchError, Gmail, apply_email, board_jobs, check_boards, check_inbox, fetch_posting, parse_alert, sender_matches
 
 from .conftest import gmail_message
 
@@ -173,6 +175,73 @@ def test_public_boards(ctx, google):
     assert board_jobs(ctx, "ashby", "initech")[0]["location"] == "Remote"
     with pytest.raises(ValueError):
         board_jobs(ctx, "greenhouse", "../../etc")
+
+
+def watch(ctx, board, slug):
+    ctx.db.run("INSERT INTO watch_companies (name, board, slug, last_checked) VALUES (?, ?, ?, 1000.0)", (slug, board, slug))
+
+
+def answer_boards(ctx, *answers):
+    """Each answer is (slug, status, JSON body)."""
+    def handler(request):
+        for slug, status, body in answers:
+            if slug in request.url.path.split("/"):
+                return httpx.Response(status, json=body)
+        raise AssertionError(f"unexpected request: {request.url}")
+    ctx.http = httpx.Client(transport=httpx.MockTransport(handler))
+
+
+def checked(ctx):
+    return {r["slug"]: r["last_checked"] for r in ctx.db.all("SELECT slug, last_checked FROM watch_companies")}
+
+
+def board_warnings(caplog):
+    return [r.getMessage() for r in caplog.records if r.name == "jobhq.intake" and r.levelno >= logging.WARNING]
+
+
+HEALTHY = ("healthy", 200, {"jobs": [{"id": 1, "title": "Ops Lead"}]})
+
+
+def test_failing_boards_dont_stop_the_check(ctx, caplog):
+    watch(ctx, "lever", "gone-lever")
+    watch(ctx, "greenhouse", "gone-greenhouse")
+    watch(ctx, "greenhouse", "healthy")
+    answer_boards(ctx, ("gone-lever", 404, {"ok": False, "error": "Document not found"}),
+                  ("gone-greenhouse", 404, {"status": 404, "error": "Job not found"}), HEALTHY)
+    with caplog.at_level(logging.WARNING, logger="jobhq.intake"):
+        assert check_boards(ctx) == {"added": 1}
+    assert [r["company"] for r in ctx.roles.all()] == ["healthy"]
+    warnings = board_warnings(caplog)
+    assert len(warnings) == 2
+    assert "lever/gone-lever" in warnings[0] and "greenhouse/gone-greenhouse" in warnings[1]
+    after = checked(ctx)
+    assert after["gone-lever"] == after["gone-greenhouse"] == 1000.0
+    assert after["healthy"] > 1000.0
+
+
+@pytest.mark.parametrize("board, body", [
+    ("lever", {"ok": False}),
+    ("lever", {}),
+    ("greenhouse", {"ok": False}),
+    ("greenhouse", []),
+    ("ashby", {"jobs": None}),
+])
+def test_wrongly_shaped_board_answer_is_a_failure(ctx, caplog, board, body):
+    watch(ctx, board, "odd")
+    watch(ctx, "greenhouse", "healthy")
+    answer_boards(ctx, ("odd", 200, body), HEALTHY)
+    assert check_boards(ctx) == {"added": 1}
+    warnings = board_warnings(caplog)
+    assert len(warnings) == 1 and f"{board}/odd" in warnings[0]
+    assert checked(ctx)["odd"] == 1000.0
+
+
+def test_empty_board_is_a_successful_check(ctx, caplog):
+    watch(ctx, "greenhouse", "quiet")
+    answer_boards(ctx, ("quiet", 200, {"jobs": []}))
+    assert check_boards(ctx) == {"added": 0}
+    assert board_warnings(caplog) == []
+    assert checked(ctx)["quiet"] > 1000.0
 
 
 def test_watch_add_from_link(client, ctx):
