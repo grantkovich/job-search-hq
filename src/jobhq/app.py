@@ -16,6 +16,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 from . import config as config_mod
 from . import documents
 from .ai import tasks
+from .ai.runner import AIUnavailable
 from .auth import cookie_name
 from .context import Ctx, build
 from .intake import Gmail, check_boards, check_inbox
@@ -45,19 +46,21 @@ def make_worker(ctx: Ctx) -> Worker:
 
     @w.on("score")
     async def _score(p):
-        return await tasks.score_role(ctx, int(p["role_id"]))
+        try:
+            return await tasks.score_role(ctx, int(p["role_id"]))
+        except AIUnavailable as exc:
+            return {"ok": False, "error": str(exc)}
 
     @w.on("draft")
     async def _draft(p):
         try:
             doc_id = await documents.create(ctx, int(p["role_id"]), p["kind"])
-        except documents.DocumentError as exc:
+        except (documents.DocumentError, AIUnavailable) as exc:
             return {"ok": False, "error": str(exc)}
         return {"ok": True, "url": f"/documents/{doc_id}"}
 
     @w.on("outreach_draft")
     async def _outreach(p):
-        from .ai.runner import AIUnavailable
         from .outreach import Outreach, OutreachError
         try:
             await Outreach(ctx).draft(int(p["contact_id"]), p["kind"])
