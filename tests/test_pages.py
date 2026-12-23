@@ -78,7 +78,7 @@ def test_editing_a_deleted_job_is_refused_and_changes_nothing(client, ctx):
     before = ctx.profile.experience()
     response = client.post("/profile/experience", data={"id": str(gone), "company": "Acme", "title": "Director"})
     assert response.status_code == 400
-    assert "no longer exists" in json.loads(response.headers["hx-trigger"])["jobhq:error"]["message"]
+    assert "no longer exists" in json.loads(response.headers["hx-trigger"])["jobhq:error"]
     assert "Job saved." not in response.headers["hx-trigger"] and "hx-refresh" not in response.headers
     assert ctx.profile.experience() == before and [j["company"] for j in before] == ["Globex"]
 
