@@ -392,23 +392,31 @@ def board_jobs(ctx: Ctx, board: str, slug: str) -> list[dict]:
     if not re.fullmatch(r"[A-Za-z0-9._-]{1,80}", slug):
         raise ValueError("bad board name")
     if board == "greenhouse":
-        data = ctx.http.get(f"https://boards-api.greenhouse.io/v1/boards/{slug}/jobs", params={"content": "true"}).json()
+        data = _board_json(ctx, f"https://boards-api.greenhouse.io/v1/boards/{slug}/jobs", {"content": "true"})
         return [{"ref": f"greenhouse:{slug}:{j['id']}", "title": j["title"], "url": j.get("absolute_url", ""),
                  "location": (j.get("location") or {}).get("name", ""), "posting": _strip(html.unescape(j.get("content", ""))),
-                 "posted_on": str(j.get("updated_at", ""))[:10]} for j in data.get("jobs", [])]
+                 "posted_on": str(j.get("updated_at", ""))[:10]} for j in data["jobs"]]
     if board == "lever":
-        data = ctx.http.get(f"https://api.lever.co/v0/postings/{slug}", params={"mode": "json"}).json()
+        data = _board_json(ctx, f"https://api.lever.co/v0/postings/{slug}", {"mode": "json"})
+        if not isinstance(data, list):  # an empty object would otherwise read as "no jobs"
+            raise ValueError("not a job list")
         return [{"ref": f"lever:{slug}:{j['id']}", "title": j["text"], "url": j.get("hostedUrl", ""),
                  "location": (j.get("categories") or {}).get("location", ""),
                  "posting": j.get("descriptionPlain", "") + "\n"
                  + "\n".join(f"{x.get('text', '')}: {_strip(x.get('content', ''))}" for x in j.get("lists", [])),
                  "posted_on": date.fromtimestamp(j["createdAt"] / 1000).isoformat() if j.get("createdAt") else ""} for j in data]
     if board == "ashby":
-        data = ctx.http.get(f"https://api.ashbyhq.com/posting-api/job-board/{slug}", params={"includeCompensation": "true"}).json()
+        data = _board_json(ctx, f"https://api.ashbyhq.com/posting-api/job-board/{slug}", {"includeCompensation": "true"})
         return [{"ref": f"ashby:{slug}:{j['id']}", "title": j["title"], "url": j.get("jobUrl", ""), "location": j.get("location", ""),
                  "posting": j.get("descriptionPlain", "") or _strip(j.get("descriptionHtml", "")),
-                 "posted_on": str(j.get("publishedAt", ""))[:10]} for j in data.get("jobs", [])]
+                 "posted_on": str(j.get("publishedAt", ""))[:10]} for j in data["jobs"]]
     raise ValueError("unknown board")
+
+
+def _board_json(ctx: Ctx, url: str, params: dict):
+    response = ctx.http.get(url, params=params)
+    response.raise_for_status()
+    return response.json()
 
 
 def _strip(text: str) -> str:
@@ -420,8 +428,8 @@ def check_boards(ctx: Ctx) -> dict:
     for company in ctx.db.all("SELECT * FROM watch_companies WHERE active = 1"):
         try:
             jobs = board_jobs(ctx, company["board"], company["slug"])
-        except (httpx.HTTPError, ValueError, KeyError) as exc:
-            log.info("board %s/%s failed: %s", company["board"], company["slug"], type(exc).__name__)
+        except (httpx.HTTPError, ValueError, KeyError, TypeError, AttributeError) as exc:  # the last three: wrongly shaped JSON
+            log.warning("board %s/%s failed: %s", company["board"], company["slug"], type(exc).__name__)
             continue
         words = [w.strip().lower() for w in company["keywords"].split(",") if w.strip()]
         for job in jobs:
