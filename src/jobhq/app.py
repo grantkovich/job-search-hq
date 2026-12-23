@@ -148,7 +148,8 @@ def create_app(ctx: Ctx | None = None, run_worker: bool = True) -> FastAPI:
     def health():
         try:
             ctx.db.value("SELECT 1")
-        except Exception:
+        except Exception as exc:
+            log.warning("health check failed: %s", type(exc).__name__)
             return JSONResponse({"ok": False}, status_code=503)
         return {"ok": True}
 
