@@ -1147,6 +1147,8 @@ def outreach_sent(request: Request, message_id: int):
         result = Outreach(ctx).mark_sent(message_id)
     except OutreachError as exc:
         return error(str(exc))
+    if result.get("already_sent"):
+        return refresh(request, "This message was already marked sent.")
     return refresh(request, f"Marked sent. Follow-up reminder set for {ctx.reminders.describe(result['due'])}.")
 
 

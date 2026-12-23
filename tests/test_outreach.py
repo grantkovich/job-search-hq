@@ -1,6 +1,9 @@
 import asyncio
+import json
 import logging
 import re
+import threading
+from datetime import datetime
 
 import pytest
 
@@ -134,3 +137,82 @@ def test_long_drafts_are_trimmed_at_a_sentence_not_mid_word(ctx, role, runner):
     msg = ctx.db.one("SELECT * FROM outreach_messages WHERE id = ?", (asyncio.run(out.draft(cid, "connection_note")),))
     assert len(msg["body"]) <= 200 and msg["body"].endswith("the role?") and "charact" not in msg["body"]
     assert "no character counts" in runner.calls[-1]["system"]
+
+
+def _person_with_messages(ctx, role, count=1):
+    cid = Outreach(ctx).add(role, {"name": "Dana", "relation": "cold"})
+    return cid, [ctx.db.run("INSERT INTO outreach_messages (contact_id, kind, body, created) VALUES (?, 'inmail', 'Hello', 0)",
+                            (cid,)).lastrowid for _ in range(count)]
+
+
+def _followups(ctx, role):
+    return [e for e in ctx.roles.events(role) if e["kind"] == "followup"]
+
+
+def _reminder_count(ctx):
+    return ctx.db.value("SELECT COUNT(*) FROM reminders")
+
+
+def test_marking_sent_again_changes_nothing(ctx, role):
+    out = Outreach(ctx)
+    cid, (mid,) = _person_with_messages(ctx, role)
+    out.mark_sent(mid)
+    ctx.db.run("UPDATE outreach_messages SET sent_on = '2020-01-01' WHERE id = ?", (mid,))
+    ctx.db.run("UPDATE contacts SET last_contacted = '2020-01-01' WHERE id = ?", (cid,))
+    assert out.mark_sent(mid) == {"already_sent": True}
+    assert len(_followups(ctx, role)) == 1 and _reminder_count(ctx) == 1
+    assert ctx.db.value("SELECT sent_on FROM outreach_messages WHERE id = ?", (mid,)) == "2020-01-01"
+    assert out.get(cid)["last_contacted"] == "2020-01-01"
+
+
+def test_marking_sent_again_keeps_a_reply(ctx, role):
+    out = Outreach(ctx)
+    cid, (mid,) = _person_with_messages(ctx, role)
+    out.mark_sent(mid)
+    out.set_status(cid, "replied")
+    out.mark_sent(mid)
+    assert out.get(cid)["status"] == "replied" and _reminder_count(ctx) == 1
+
+
+def test_two_taps_at_once_record_one_send(ctx, role):
+    out = Outreach(ctx)
+    _, mids = _person_with_messages(ctx, role, 10)
+    errors = []
+    for n, mid in enumerate(mids, start=1):
+        barrier = threading.Barrier(2)
+
+        def tap(barrier=barrier, mid=mid):
+            try:
+                barrier.wait(timeout=10)
+                out.mark_sent(mid)
+            except Exception as exc:  # a thread's error would otherwise be lost
+                errors.append(exc)
+            finally:
+                ctx.db.close()  # this thread's own connection
+
+        threads = [threading.Thread(target=tap) for _ in range(2)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+        assert errors == [] and len(_followups(ctx, role)) == n and _reminder_count(ctx) == n
+
+
+def test_tapping_sent_on_a_stale_page_says_so(client, ctx, role):
+    _, (mid,) = _person_with_messages(ctx, role)
+    first = client.post(f"/outreach/messages/{mid}/sent")
+    assert "Follow-up reminder set" in first.headers["hx-trigger"]
+    again = client.post(f"/outreach/messages/{mid}/sent")
+    assert again.status_code < 400 and again.headers["hx-refresh"] == "true"
+    text = json.loads(again.headers["hx-trigger"])["jobhq:toast"]
+    assert "already marked sent" in text and "reminder set" not in text
+
+
+def test_a_second_message_to_the_same_person_is_a_new_send(ctx, role):
+    out = Outreach(ctx)
+    cid, (first, second) = _person_with_messages(ctx, role, 2)
+    out.mark_sent(first)
+    ctx.db.run("UPDATE contacts SET last_contacted = '2020-01-01' WHERE id = ?", (cid,))
+    out.mark_sent(second)
+    assert len(_followups(ctx, role)) == 2 and _reminder_count(ctx) == 2
+    assert out.get(cid)["last_contacted"] == datetime.now(ctx.config.tz).date().isoformat()
