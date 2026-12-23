@@ -1,10 +1,13 @@
 import asyncio
 
 import pytest
+from markupsafe import escape
 
 from jobhq import documents
-from jobhq.ai.runner import Result
+from jobhq.ai.runner import AIUnavailable, Result
 from jobhq.profile import clean_basics
+
+from .conftest import drain
 
 
 @pytest.fixture
@@ -139,3 +142,19 @@ def test_writing_prompts_keep_gaps_out_and_judge_only_user_claims():
     assert "not even to say" in tasks.DRAFT_SYSTEM
     assert "not claims about the user" in tasks.CLAIMS_SYSTEM
     assert "schedule" in tasks.SCORE_SYSTEM and "Other notes from the user" in tasks.SCORE_SYSTEM
+
+
+@pytest.mark.parametrize("kind", ["resume", "cover_letter"])
+def test_draft_job_shows_why_the_ai_is_unavailable(client, ctx, runner, profile, app, kind):
+    message = "This month's AI budget is used up. Raise it in Settings, or wait until next month."
+
+    def used_up(*_):
+        raise AIUnavailable(message)
+
+    runner.script["draft_resume"] = runner.script["draft_cover_letter"] = used_up
+    job_id = ctx.queue.enqueue("draft", {"role_id": profile["role"], "kind": kind}, max_attempts=1)
+    asyncio.run(drain(app))
+    response = client.get(f"/jobs/{job_id}")
+    assert response.status_code == 200
+    assert str(escape(message)) in response.text and "That failed. Try again in a minute." not in response.text
+    assert ctx.db.all("SELECT id FROM documents") == []
