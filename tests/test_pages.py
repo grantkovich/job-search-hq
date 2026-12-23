@@ -1,12 +1,15 @@
 import asyncio
 import csv
+import html
 import io
+import json
+import re
 import zipfile
 
 import pytest
 
 from jobhq import practice
-from jobhq.ai.runner import Result
+from jobhq.ai.runner import AIUnavailable, Result
 
 from .conftest import drain
 
@@ -81,6 +84,39 @@ def test_practice_typed_answer_is_graded(client, ctx, runner, app):
     attempt = ctx.db.one("SELECT * FROM practice_attempts")
     assert attempt["total"] == 16 and attempt["fillers"] == 2 and attempt["wpm"] == 21.0
     assert "How did you measure it?" in client.get(f"/practice/q/{qid}").text
+
+
+@pytest.mark.parametrize("message", [
+    "Claude isn't connected yet. Add an API key in Settings, or sign in to Claude Code (see Settings).",
+    "This month's AI budget is used up. Raise it in Settings, or wait until next month.",
+], ids=["not-connected", "budget-used-up"])
+def test_practice_grade_fails_cleanly_when_the_ai_is_unavailable(client, ctx, runner, app, message):
+    def unavailable(*_):
+        raise AIUnavailable(message)
+
+    ctx.settings.set("claude_api_key", "sk-ant-x")
+    runner.script["practice_grade"] = unavailable
+    response = client.post("/practice/question", data={"question": "Tell me about a migration you led."})
+    qid = int(response.headers["hx-redirect"].rsplit("/", 1)[1])
+    client.post(f"/practice/q/{qid}/answer", data={"answer": "I led the HubSpot migration in six weeks."})
+    aid = ctx.db.one("SELECT id FROM practice_attempts")["id"]
+
+    def attempt_tag(page):
+        return re.search(rf'<div id="attempt-body-{aid}"[^>]*>', page).group(0)
+
+    before = client.get(f"/practice/q/{qid}").text
+    assert "hx-get=" in attempt_tag(before) and 'hx-trigger="load delay:3s"' in attempt_tag(before)
+
+    asyncio.run(drain(app))
+
+    attempt = ctx.db.one("SELECT * FROM practice_attempts")
+    assert attempt["status"] == "failed" and json.loads(attempt["grade"]) == {"error": message}
+    after = html.unescape(client.get(f"/practice/q/{qid}").text)
+    assert "hx-get" not in attempt_tag(after) and "hx-trigger" not in attempt_tag(after)
+    assert "Grading…" not in after
+    assert f"Grading failed: {message}" in after and "I led the HubSpot migration in six weeks." in after
+    assert [j["status"] for j in ctx.db.all("SELECT status FROM jobs WHERE kind = 'grade'")] == ["done"]
+    assert [c["task"] for c in runner.calls].count("practice_grade") == 1
 
 
 def test_voice_is_off_unless_enabled(ctx):
