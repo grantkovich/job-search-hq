@@ -34,9 +34,9 @@ def lock_problems(dependencies, lock):
     return problems
 
 
-def test_pypdf_is_7_1_1_in_both_files():
-    assert "pypdf==7.1.1" in project_dependencies()
-    assert any(line.startswith("pypdf==7.1.1 ") for line in lock_text().splitlines())
+def test_pypdf_is_7_2_0_in_both_files():
+    assert "pypdf==7.2.0" in project_dependencies()
+    assert any(line.startswith("pypdf==7.2.0 ") for line in lock_text().splitlines())
 
 
 def test_lock_matches_every_exact_pin_in_pyproject():
