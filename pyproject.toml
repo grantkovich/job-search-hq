@@ -1,6 +1,6 @@
 [project]
 name = "jobhq"
-version = "0.1.0"
+version = "0.2.0"
 description = "Job Search HQ: a self-hosted, AI-assisted job search workspace. One copy per person, Google sign-in, Claude does the heavy lifting, you approve what matters."
 readme = "README.md"
 license = "MIT"
