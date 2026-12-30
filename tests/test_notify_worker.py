@@ -1,4 +1,5 @@
 import asyncio
+import json
 import time
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
@@ -74,6 +75,30 @@ def test_reminder_routes(client, ctx):
     assert ctx.reminders.pending() == []
     client.post("/reminders", data={"text": "Call Dana", "preset": "", "when": (datetime.now(ET) + timedelta(days=2)).strftime("%Y-%m-%dT%H:%M")})
     assert len(ctx.reminders.pending()) == 1
+
+
+def assert_already_handled(res):
+    assert res.status_code == 400
+    assert json.loads(res.headers["HX-Trigger"]) == {"jobhq:error": "That reminder was already handled."}
+    assert "HX-Refresh" not in res.headers
+
+
+def test_done_on_cancelled_reminder_says_already_handled(client, ctx):
+    rid = ctx.reminders.set("Call Dana", time.time() + 60)
+    ctx.reminders.cancel(rid)
+    assert_already_handled(client.post(f"/reminders/{rid}/done"))
+    assert ctx.reminders.get(rid)["status"] == "cancelled"
+
+
+def test_done_twice_on_sent_reminder_says_already_handled(client, ctx):
+    rid = ctx.reminders.set("Call Dana", time.time() + 60)
+    ctx.db.run("UPDATE reminders SET status = 'sent' WHERE id = ?", (rid,))
+    first = client.post(f"/reminders/{rid}/done")
+    assert first.status_code == 204 and first.headers["HX-Refresh"] == "true"
+    assert json.loads(first.headers["HX-Trigger"]) == {"jobhq:toast": "Marked done."}
+    assert ctx.reminders.get(rid)["status"] == "done"
+    assert_already_handled(client.post(f"/reminders/{rid}/done"))
+    assert ctx.reminders.get(rid)["status"] == "done"
 
 
 def test_vapid_key_is_generated_once_and_private_key_encrypted(ctx):

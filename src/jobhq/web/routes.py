@@ -1040,7 +1040,8 @@ async def reminder_action(request: Request, rid: int, action: str):
         if action == "cancel":
             ctx.reminders.cancel(rid)
         elif action == "done":
-            ctx.reminders.done(rid)
+            if not ctx.reminders.done(rid):
+                raise ReminderError("That reminder was already handled.")
         elif action in ("hour", "tomorrow"):
             ctx.reminders.snooze(rid, action)
         else:
