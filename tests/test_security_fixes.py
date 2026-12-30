@@ -150,7 +150,7 @@ def test_lookalike_sender_does_not_change_the_role(ctx, google, runner):
 # ------------------------------------------------------------ 6. rate-limit buckets
 @pytest.mark.parametrize("path", ["/roles/5/score", "/roles/5/documents/resume", "/roles/5/documents/cover_letter", "/roles/5/fetch",
                                   "/questions/3/answer", "/settings/claude/test", "/contacts/4/draft/email", "/chat/1/send",
-                                  "/practice/question", "/intake/check"])
+                                  "/practice/question", "/intake/check", "/roles"])
 def test_ai_paths_use_the_ai_bucket(path):
     assert security.bucket_for(path, "POST") == "ai"
 
@@ -158,6 +158,19 @@ def test_ai_paths_use_the_ai_bucket(path):
 @pytest.mark.parametrize("path", ["/roles/5", "/roles/5/event", "/questions/3/skip", "/reminders", "/roles/5/scored"])
 def test_ordinary_paths_keep_the_default_bucket(path):
     assert security.bucket_for(path, "POST") == "default"
+
+
+def test_viewing_the_roles_list_keeps_the_default_bucket():
+    assert security.bucket_for("/roles", "GET") == "default"
+
+
+def test_adding_roles_is_refused_after_the_ai_limit(client, ctx):
+    for n in range(30):
+        assert client.post("/roles", data={"company": "Acme", "title": f"Ops {n}"}).status_code != 429
+    refused = client.post("/roles", data={"company": "Acme", "title": "One too many"})
+    assert refused.status_code == 429 and "Too many requests" in refused.text
+    assert ctx.db.value("SELECT COUNT(*) FROM roles") == 30
+    assert client.get("/roles").status_code == 200
 
 
 # ------------------------------------------------------------ 7. failed runs still count

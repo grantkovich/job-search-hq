@@ -1042,7 +1042,8 @@ async def reminder_action(request: Request, rid: int, action: str):
         if action == "cancel":
             ctx.reminders.cancel(rid)
         elif action == "done":
-            ctx.reminders.done(rid)
+            if not ctx.reminders.done(rid):
+                raise ReminderError("That reminder was already handled.")
         elif action in ("hour", "tomorrow"):
             ctx.reminders.snooze(rid, action)
         else:
@@ -1149,6 +1150,8 @@ def outreach_sent(request: Request, message_id: int):
         result = Outreach(ctx).mark_sent(message_id)
     except OutreachError as exc:
         return error(str(exc))
+    if result.get("already_sent"):
+        return refresh(request, "This message was already marked sent.")
     return refresh(request, f"Marked sent. Follow-up reminder set for {ctx.reminders.describe(result['due'])}.")
 
 

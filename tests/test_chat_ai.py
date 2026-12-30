@@ -4,8 +4,10 @@ import re
 from datetime import datetime, timedelta
 
 import pytest
+from markupsafe import escape
 
 from jobhq.ai.runner import AIUnavailable, ClaudeRunner, Result, untrusted
+from jobhq.profile import clean_basics
 
 from .conftest import drain
 
@@ -197,3 +199,39 @@ def test_chat_and_interview_pages_state_the_limit(client):
         page = client.get(path).text
         assert "6,000 characters" in page
         assert not re.search(r"<textarea[^>]*maxlength", page)
+
+
+BUDGET_USED_UP = "This month's AI budget is used up. Raise it in Settings, or wait until next month."
+TRY_AGAIN = "That failed. Try again in a minute."
+
+
+def raising(exc):
+    def script(*_):
+        raise exc
+    return script
+
+
+def test_score_job_shows_why_the_ai_is_unavailable(client, ctx, runner, app):
+    rid = ctx.roles.create({"company": "Globex", "title": "Ops Manager", "posting": "We need HubSpot."})
+    runner.script["score"] = raising(AIUnavailable(BUDGET_USED_UP))
+    job_id = ctx.queue.enqueue("score", {"role_id": rid})
+    asyncio.run(drain(app))
+    response = client.get(f"/jobs/{job_id}")
+    assert response.status_code == 200
+    assert str(escape(BUDGET_USED_UP)) in response.text and TRY_AGAIN not in response.text
+    job = ctx.queue.get(job_id)
+    assert job["status"] == "done" and job["attempts"] == 1  # not queued again: retrying can't help
+
+
+@pytest.mark.parametrize("kind,payload", [("score", {}), ("draft", {"kind": "resume"})])
+def test_unexpected_job_error_stays_private(client, ctx, runner, app, kind, payload):
+    ctx.profile.save_basics(clean_basics({"name": "Pat Lee"})[0])
+    ctx.db.run("INSERT INTO experience (company, title, start_date, end_date) VALUES ('Acme', 'Ops Lead', 'Jan 2020', '')")
+    rid = ctx.roles.create({"company": "Globex", "title": "Ops Manager", "posting": "We need HubSpot."})
+    task = "score" if kind == "score" else "draft_resume"
+    runner.script[task] = raising(RuntimeError("secret detail"))
+    job_id = ctx.queue.enqueue(kind, {"role_id": rid, **payload}, max_attempts=1)
+    asyncio.run(drain(app))
+    assert [c["task"] for c in runner.calls] == [task]
+    text = client.get(f"/jobs/{job_id}").text
+    assert TRY_AGAIN in text and "secret detail" not in text
