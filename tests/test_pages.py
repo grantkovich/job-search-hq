@@ -72,6 +72,36 @@ def test_profile_forms(client, ctx):
     assert "doesn't exist" in client.post("/profile/facts", data={"text": "x", "experience_id": "999"}).headers["hx-trigger"]
 
 
+def test_editing_a_deleted_job_is_refused_and_changes_nothing(client, ctx):
+    client.post("/profile/experience", data={"company": "Acme", "title": "Lead"})
+    client.post("/profile/experience", data={"company": "Globex", "title": "Manager"})
+    gone = next(j["id"] for j in ctx.profile.experience() if j["company"] == "Acme")
+    client.post(f"/profile/experience/{gone}/delete")
+    before = ctx.profile.experience()
+    response = client.post("/profile/experience", data={"id": str(gone), "company": "Acme", "title": "Director"})
+    assert response.status_code == 400
+    assert "no longer exists" in json.loads(response.headers["hx-trigger"])["jobhq:error"]
+    assert "Job saved." not in response.headers["hx-trigger"] and "hx-refresh" not in response.headers
+    assert ctx.profile.experience() == before and [j["company"] for j in before] == ["Globex"]
+
+
+def test_a_refused_edit_does_not_bring_back_the_only_job(client, ctx):
+    client.post("/profile/experience", data={"company": "Acme", "title": "Lead"})
+    gone = ctx.profile.experience()[0]["id"]
+    client.post(f"/profile/experience/{gone}/delete")
+    response = client.post("/profile/experience", data={"id": str(gone), "company": "Acme", "title": "Director"})
+    assert response.status_code == 400 and ctx.profile.experience() == []
+
+
+def test_editing_an_existing_job_saves_even_when_nothing_changed(client, ctx):
+    client.post("/profile/experience", data={"company": "Acme", "title": "Lead"})
+    exp = ctx.profile.experience()[0]["id"]
+    for _ in range(2):
+        response = client.post("/profile/experience", data={"id": str(exp), "company": "Acme", "title": "Director"})
+        assert response.status_code == 204 and "Job saved." in response.headers["hx-trigger"]
+        assert [j["title"] for j in ctx.profile.experience()] == ["Director"]
+
+
 def test_practice_typed_answer_is_graded(client, ctx, runner, app):
     ctx.settings.set("claude_api_key", "sk-ant-x")
     runner.script["practice_grade"] = lambda *_: Result(ok=True, data={"structure": 4, "evidence": 3, "fit": 4, "length": 5, "worked": "Clear.",

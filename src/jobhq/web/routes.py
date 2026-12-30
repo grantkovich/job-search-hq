@@ -393,7 +393,9 @@ async def experience_save(request: Request):
     values = tuple(data[k] for k in ("company", "title", "location", "start_date", "end_date", "summary"))
     exp_id = int_or_none(f.get("id"))
     if exp_id:
-        ctx.db.run("UPDATE experience SET company = ?, title = ?, location = ?, start_date = ?, end_date = ?, summary = ? WHERE id = ?", (*values, exp_id))
+        if not ctx.db.run("UPDATE experience SET company = ?, title = ?, location = ?, start_date = ?, end_date = ?, summary = ? WHERE id = ?",
+                          (*values, exp_id)).rowcount:
+            return error("That job no longer exists. Copy anything you want to keep, then reload the page to see your work history.")
     else:
         ctx.db.run("INSERT INTO experience (company, title, location, start_date, end_date, summary) VALUES (?, ?, ?, ?, ?, ?)", values)
     return refresh(request, "Job saved." if exp_id else f"Added {title} at {company}.")
