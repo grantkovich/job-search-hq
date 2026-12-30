@@ -1,3 +1,6 @@
+import logging
+import sqlite3
+
 import pytest
 
 from jobhq.auth import cookie_name
@@ -143,9 +146,29 @@ def test_no_api_docs_exposed(anon):
         assert anon.get(path).status_code in (303, 404)
 
 
-def test_health_check_is_public_and_minimal(anon):
-    response = anon.get("/healthz")
+def test_health_check_is_public_and_minimal(anon, caplog):
+    with caplog.at_level(logging.WARNING, logger="jobhq"):
+        response = anon.get("/healthz")
     assert response.status_code == 200 and response.json() == {"ok": True}
+    assert not [r for r in caplog.records if r.name == "jobhq"]
+
+
+def test_health_check_failure_is_logged_without_details(anon, ctx, caplog, monkeypatch):
+    secret = "made-up-disk-detail-7f3a"
+
+    def broken(*_args, **_kwargs):
+        raise sqlite3.OperationalError(secret)
+
+    monkeypatch.setattr(ctx.db, "value", broken)
+    with caplog.at_level(logging.WARNING, logger="jobhq"):
+        response = anon.get("/healthz")
+    assert response.status_code == 503 and response.json() == {"ok": False}
+    exposed = response.text + str(response.headers)
+    assert secret not in exposed and "OperationalError" not in exposed
+    records = [r for r in caplog.records if r.name == "jobhq"]
+    assert len(records) == 1 and records[0].levelno >= logging.WARNING
+    message = records[0].getMessage()
+    assert "health check" in message.lower() and "OperationalError" in message
 
 
 def test_markdown_from_ai_is_escaped():

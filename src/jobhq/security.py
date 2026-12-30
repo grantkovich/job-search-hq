@@ -42,7 +42,7 @@ CSRF_EXEMPT_PREFIXES = ("/push/action/",)
 UPLOAD_PATHS = re.compile(r"/practice/q/\d+/voice|/profile/import")
 # State-changing requests that start (or may start) a paid AI run, or fetch from the internet.
 AI_PATHS = re.compile(r"/(chat|interview|documents|practice|intake|contacts)(/.*)?"
-                      r"|/roles/\d+/(score|fetch|documents/[^/]+)|/questions/\d+/answer|/settings/claude/test")
+                      r"|/roles|/roles/\d+/(score|fetch|documents/[^/]+)|/questions/\d+/answer|/settings/claude/test")
 MAX_BODY = 1_000_000
 MAX_UPLOAD = 25_000_000
 
