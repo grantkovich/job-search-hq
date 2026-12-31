@@ -68,6 +68,27 @@ def test_notification_buttons(client, ctx, pushes):
     assert client.post("/push/action/forged.token/done").status_code == 403
 
 
+@pytest.mark.parametrize("action", ["done", "snooze"])
+def test_refused_notification_buttons_leave_reminders_alone(client, anon, ctx, action):
+    """The follow-up notification says "nothing changed" on these answers, so it has to be true."""
+    def rows():
+        return [dict(r) for r in ctx.db.all("SELECT * FROM reminders ORDER BY id")]
+
+    def refused(who, token, status):
+        before = rows()
+        assert who.post(f"/push/action/{token}/{action}").status_code == status
+        assert rows() == before
+
+    token = ctx.reminders.action_token(ctx.reminders.set("Prep", time.time() + 60))
+    handled = ctx.reminders.set("Call Dana", time.time() + 60)
+    ctx.reminders.done(handled)
+    del client.headers["X-CSRF-Token"]  # the service worker can't send it
+    refused(client, "forged.token", 403)
+    refused(client, ctx.reminders.action_token(handled), 409)
+    client.cookies.clear()  # `client` and `anon` can share one app, so sign out explicitly
+    refused(anon, token, 401)
+
+
 def test_reminder_validation(ctx):
     with pytest.raises(ReminderError):
         ctx.reminders.set("x", time.time() - 10)

@@ -28,11 +28,28 @@ self.addEventListener("push", (event) => {
   }));
 });
 
+// A Done or Snooze tap closes its notification at once, so anything but the server's 204 has to be said out loud.
+// Only a 4xx refusal proves nothing changed: after a lost or odd answer the server may already have acted.
+function followUp(status) {
+  if (status === 204) return;
+  let title = "Couldn't confirm that worked";
+  let body = "The app couldn't confirm your tap. Check Reminders.";
+  if (status >= 400 && status < 500) {
+    title = "Nothing changed";
+    body = status === 401 ? "You're signed out, so nothing changed. Tap to sign in and open Reminders."
+      : "That button didn't work, so nothing changed. Tap to open Reminders.";
+  }
+  return self.registration.showNotification(title, {
+    body, icon: "/static/icon-192.png", badge: "/static/icon-192.png", data: { url: "/reminders" },
+  });
+}
+
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
   const [action, token] = (event.action || "").split("|");
   if (action && token) {
-    event.waitUntil(fetch("/push/action/" + encodeURIComponent(token) + "/" + encodeURIComponent(action), { method: "POST", credentials: "same-origin" }));
+    event.waitUntil(fetch("/push/action/" + encodeURIComponent(token) + "/" + encodeURIComponent(action), { method: "POST", credentials: "same-origin" })
+      .then((res) => followUp(res.status), () => followUp(0)));
     return;
   }
   const url = new URL(event.notification.data && event.notification.data.url || "/", self.location.origin).href;
