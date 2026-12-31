@@ -1184,7 +1184,7 @@ def intake_page(request: Request):
     ctx = ctx_of(request)
     return page(request, "intake.html", title="Inbox", items=ctx.db.all("SELECT * FROM inbox_items ORDER BY received DESC LIMIT 80"),
                 watch=ctx.db.all("SELECT * FROM watch_companies ORDER BY name"), gmail=ctx.settings.has("gmail_refresh_token"),
-                last=ctx.settings.get("gmail_last_check"))
+                last=ctx.settings.get("gmail_last_check"), check_failed=ctx.settings.get("gmail_check_failed"))
 
 
 @router.post("/intake/check", dependencies=signed_in)

@@ -114,6 +114,7 @@ def forget_mail_data(ctx: Ctx) -> None:
     """Google's addendum: saved mail data goes when Gmail is disconnected or access ends. Roles and the audit log stay."""
     ctx.db.run("DELETE FROM inbox_items")
     ctx.settings.delete("gmail_last_check")
+    ctx.settings.delete("gmail_check_failed")
     ctx.settings.delete("gmail_status")
 
 
@@ -345,6 +346,18 @@ def apply_email(ctx: Ctx, item: dict, info: dict) -> tuple[str, str, int | None,
 
 
 async def check_inbox(ctx: Ctx, gmail: Gmail, days: int = 2) -> dict:
+    """Read new mail and act on it. A check that breaks is noted for the Inbox page and still raises, so the queue retries it."""
+    try:
+        counts = await _read_inbox(ctx, gmail, days)
+    except Exception:
+        if gmail.connected():  # if Google just ended access, forget_mail_data ran and there is nothing left to report
+            ctx.settings.set("gmail_check_failed", time.time())
+        raise
+    ctx.settings.delete("gmail_check_failed")
+    return counts
+
+
+async def _read_inbox(ctx: Ctx, gmail: Gmail, days: int) -> dict:
     from .ai.runner import AIUnavailable
     from .ai.tasks import classify_email
 

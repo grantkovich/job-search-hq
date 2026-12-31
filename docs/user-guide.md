@@ -163,7 +163,7 @@ Changes it makes to your roles and reminders show an **Undo** button. Some chang
 
 ## 10. Inbox
 
-The **Inbox** page shows what came in from Gmail and what the app did with it. **Check Gmail now** checks right away instead of waiting for the hourly check.
+The **Inbox** page shows what came in from Gmail and what the app did with it. **Check Gmail now** checks right away instead of waiting for the hourly check. If a check fails, the page says it couldn't check Gmail, and the note clears after the next check that works.
 
 - **Job alerts** add new roles.
 - **Emails from an employer** can update a role on their own: for example to "applied" when they confirm your application, "interviewing" when they invite you to talk, "offer", or "rejected" when they turn you down. This only happens when the email clearly comes from that company:

@@ -3,7 +3,8 @@
 <div class="row between"><h1>Inbox</h1>
   {% if gmail %}<div class="row"><button class="btn" hx-post="/intake/check" hx-target="#check" hx-swap="innerHTML">Check Gmail now</button><span id="check" class="small" role="status"></span></div>{% endif %}</div>
 {% if not gmail %}<p class="alert">Gmail isn't connected. <a href="/setup#gmail">Connect it</a> to pick up job alerts and employer emails automatically.</p>
-{% else %}<p class="muted small">Checked every hour from 7 AM to 9 PM.{% if last %} Last check {{ last|when }}.{% endif %} Read only: nothing is ever sent, labeled or deleted.</p>{% endif %}
+{% else %}<p class="muted small">Checked every hour from 7 AM to 9 PM.{% if last %} Last check {{ last|when }}.{% endif %} Read only: nothing is ever sent, labeled or deleted.</p>
+{% if check_failed %}<p class="alert bad">Couldn't check Gmail at the last try. The app will try again.</p>{% endif %}{% endif %}
 
 <section class="card">
   <h2>What came in</h2>

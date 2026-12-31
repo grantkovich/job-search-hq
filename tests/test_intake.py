@@ -308,6 +308,117 @@ def test_revoked_gmail_sends_one_reconnect_notification(ctx, google, pushes):
     assert payload["url"] == "/setup#gmail"
 
 
+GMAIL_NOTE = "Couldn't check Gmail"
+TRY_AGAIN = "The app will try again."
+
+
+def break_google(ctx, google, path, answer):
+    """Requests whose URL path contains `path` get `answer` (a status, or an exception class); the rest work as usual."""
+    def handler(request):
+        if path in request.url.path:
+            if isinstance(answer, int):
+                return httpx.Response(answer, json={"error": "invalid_grant" if answer == 400 else "raw-google-detail"})
+            raise answer("raw-google-detail", request=request)
+        return google.handler(request)
+    ctx.http = httpx.Client(transport=httpx.MockTransport(handler))
+
+
+def mend_google(ctx, google):
+    ctx.http = httpx.Client(transport=httpx.MockTransport(google.handler))
+
+
+def run_inbox(ctx, app, **kwargs):
+    job_id = ctx.queue.enqueue("inbox", **kwargs)
+    asyncio.run(drain(app))
+    return ctx.db.one("SELECT * FROM jobs WHERE id = ?", (job_id,))
+
+
+def intake_text(client):
+    return unescape(client.get("/intake").text)
+
+
+@pytest.mark.parametrize("status", [403, 500])
+def test_inbox_says_the_gmail_check_failed(client, ctx, app, google, status):
+    connect(ctx)
+    assert GMAIL_NOTE not in intake_text(client)
+    break_google(ctx, google, "/users/me/messages", status)
+    run_inbox(ctx, app)
+    page = intake_text(client)
+    [note] = re.findall(r'<p class="alert bad">(.*?)</p>', page, re.S)
+    assert GMAIL_NOTE in note and TRY_AGAIN in note
+    for raw in (str(status), "GmailError", "Gmail request failed", "raw-google-detail"):
+        assert raw not in note
+
+
+def test_inbox_note_clears_after_a_gmail_check_that_finds_nothing(client, ctx, app, google):
+    connect(ctx)
+    break_google(ctx, google, "/users/me/messages", 500)
+    run_inbox(ctx, app)
+    assert GMAIL_NOTE in intake_text(client)
+    mend_google(ctx, google)
+    run_inbox(ctx, app)
+    page = intake_text(client)
+    assert GMAIL_NOTE not in page and "Last check " in page
+
+
+@pytest.mark.parametrize("path, answer", [
+    ("/users/me/messages", httpx.ConnectError),
+    ("/token", 500),
+    ("/messages/m7aaaaaa", 500),
+], ids=["no-connection", "token-refresh", "one-message"])
+def test_inbox_says_so_however_the_gmail_check_fails(client, ctx, app, google, path, answer):
+    connect(ctx)
+    google.messages["m7aaaaaa"] = gmail_message("m7aaaaaa", "x@y.com", "Hi", "Hello")
+    break_google(ctx, google, path, answer)
+    run_inbox(ctx, app)
+    assert GMAIL_NOTE in intake_text(client)
+
+
+def test_failed_gmail_check_is_still_retried_and_keeps_the_last_check_time(ctx, app, google):
+    connect(ctx)
+    ctx.settings.set("gmail_last_check", 1000.0)
+    break_google(ctx, google, "/users/me/messages", 500)
+    job = run_inbox(ctx, app, max_attempts=2)
+    assert (job["status"], job["attempts"]) == ("queued", 1)
+    assert "GmailError" in job["last_error"]
+    assert ctx.settings.get("gmail_last_check") == 1000.0
+
+
+def assert_only_not_connected(client, ctx):
+    page = intake_text(client)
+    assert "Gmail isn't connected" in page and GMAIL_NOTE not in page
+    ctx.settings.set("gmail_refresh_token", "rt2")  # connected again, not checked yet
+    assert GMAIL_NOTE not in intake_text(client)
+
+
+def test_disconnect_drops_the_failed_gmail_check(client, ctx, app, google):
+    connect(ctx)
+    break_google(ctx, google, "/users/me/messages", 500)
+    run_inbox(ctx, app)
+    assert GMAIL_NOTE in intake_text(client)
+    client.post("/setup/gmail/disconnect")
+    assert_only_not_connected(client, ctx)
+
+
+def test_ended_google_access_drops_the_failed_gmail_check(client, ctx, app, google):
+    connect(ctx)
+    break_google(ctx, google, "/token", 500)  # no access token is kept, so the next check asks for one again
+    run_inbox(ctx, app)
+    assert GMAIL_NOTE in intake_text(client)
+    break_google(ctx, google, "/token", 400)
+    run_inbox(ctx, app)
+    assert not ctx.settings.has("gmail_refresh_token")
+    assert_only_not_connected(client, ctx)
+
+
+def test_unread_email_is_not_a_failed_gmail_check(client, ctx, app, google, runner):
+    employer_then_alert(ctx, google)
+    runner.script["email"] = unavailable
+    job = run_inbox(ctx, app)
+    assert job["status"] == "done"
+    assert GMAIL_NOTE not in intake_text(client)
+
+
 def test_public_boards(ctx, google):
     google.board_payloads = {
         "https://boards-api.greenhouse.io/v1/boards/acme/jobs": {"jobs": [{"id": 7, "title": "Ops Lead", "absolute_url": "https://x/7",
