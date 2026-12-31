@@ -393,7 +393,7 @@ def test_empty_board_is_a_successful_check(ctx, caplog):
     assert checked(ctx)["quiet"] > 1000.0
 
 
-MARK = "Couldn&#39;t read this board at the last check"
+MARK = "Couldn't read this board at the last check"
 
 
 def watch_line(client, name):
