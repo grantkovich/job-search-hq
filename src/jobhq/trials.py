@@ -9,10 +9,11 @@ Lengths vary by offer, so each is editable.
 """
 from __future__ import annotations
 
+import time
 from datetime import date, datetime, timedelta
 
 from .context import Ctx
-from .notify import ReminderError
+from .notify import MAX_AHEAD_S, ReminderError
 
 TRIALS = {
     "gcp": {"label": "Google Cloud free trial", "days": 90, "warn": (10, 3),
@@ -92,19 +93,22 @@ def save(ctx: Ctx, name: str, start: str, days: str | int | None = None) -> dict
             ctx.settings.delete(_key(name, field))
         return {"cleared": True}
     end = begun + timedelta(days=length)
-    ids = []
+    ids, too_far = [], False
     for before in info["warn"]:
         when = end - timedelta(days=before)
         due = datetime(when.year, when.month, when.day, 9, 0, tzinfo=ctx.config.tz).timestamp()
         text = f"{info['label']} ends {end:%b %-d} ({before} day{'s' if before != 1 else ''} left): {info['what']}. See Setup."
         try:
             ids.append(ctx.reminders.set(text, due))
-        except ReminderError:
-            continue  # that warning day has already passed
+        except ReminderError:  # that warning day has passed, or is further ahead than a reminder can be set
+            too_far = due > time.time() + MAX_AHEAD_S
     ctx.settings.set(_key(name, "start"), begun.isoformat())
     ctx.settings.set(_key(name, "days"), length)
     ctx.settings.set(_key(name, "reminders"), ids)
-    return {"end": end.isoformat(), "reminders": len(ids)}
+    result = {"end": end.isoformat(), "reminders": len(ids)}
+    if not ids:
+        result["why_none"] = "the warning days are more than a year away" if too_far else "the warning days have already passed"
+    return result
 
 
 def urgent(ctx: Ctx, within_days: int = 14) -> list[dict]:

@@ -199,7 +199,9 @@ async def setup_trials(request: Request):
         return error(str(exc))
     if result.get("cleared"):
         return refresh(request, "Trial date cleared.")
-    return refresh(request, f"Saved. It ends {result['end']}; {result['reminders']} reminders set.")
+    count = result["reminders"]
+    reminders = f"{count} reminder{'s' if count != 1 else ''} set" if count else f"no reminders set, because {result['why_none']}"
+    return refresh(request, f"Saved. It ends {result['end']}; {reminders}.")
 
 
 @router.post("/setup/alerts-done", dependencies=signed_in)
