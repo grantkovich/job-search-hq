@@ -290,7 +290,8 @@ def settings_forget(request: Request):
 @router.post("/settings/claude/logout", dependencies=signed_in)
 def settings_claude_logout(request: Request):
     ctx = ctx_of(request)
-    ctx.claude_code.logout()
+    if not ctx.claude_code.logout():
+        return error("Claude couldn't be signed out just now, so nothing changed. Try again in a minute.")
     ctx.settings.set("claude_mode", "api_key")
     return refresh(request, "Your Claude plan is signed out on this copy.")
 

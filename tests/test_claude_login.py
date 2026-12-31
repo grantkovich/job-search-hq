@@ -45,7 +45,9 @@ def test_plan_mode_needs_claude_code_signed_in(client, ctx):
     assert ctx.claude_mode() == "claude_login" and ctx.claude_ready() and ctx.claude_credentials() == {}
     page = client.get("/settings").text
     assert "signed in" in page and "sudo jobsctl claude-login me" in page
-    client.post("/settings/claude/logout")
+    r = client.post("/settings/claude/logout")
+    assert r.headers["hx-refresh"] == "true"
+    assert json.loads(r.headers["hx-trigger"]) == {"jobhq:toast": "Your Claude plan is signed out on this copy."}
     assert ctx.claude_code.logged_out == 1 and ctx.claude_mode() == "api_key" and not ctx.claude_ready()
 
 
@@ -131,3 +133,47 @@ def test_cli_status_command(tmp_path, fake_cli, monkeypatch, capsys):
     assert cli.main(["claude-status"]) == 1
     assert "not signed in" in capsys.readouterr().out
     os.environ.pop("JOBHQ_CLAUDE_CLI", None)
+
+
+def test_settings_says_when_plan_sign_out_fails(client, ctx, monkeypatch):
+    ctx.settings.set("claude_mode", "claude_login")
+    ctx.claude_code.signed_in = True
+    monkeypatch.setattr(ctx.claude_code, "logout", lambda: False)
+    r = client.post("/settings/claude/logout")
+    assert r.status_code == 400 and "hx-refresh" not in r.headers
+    assert json.loads(r.headers["hx-trigger"]) == {
+        "jobhq:error": "Claude couldn't be signed out just now, so nothing changed. Try again in a minute."}
+    assert ctx.claude_mode() == "claude_login"
+
+
+def _cli_on_a_plan(tmp_path, monkeypatch):
+    """The command line's environment, on a copy whose saved AI choice is the Claude plan. Returns its settings."""
+    from jobhq import config
+    from jobhq.context import build
+
+    from .conftest import make_env
+    env = make_env(tmp_path)
+    for key, value in env.items():
+        monkeypatch.setenv(key, value)
+    settings = build(config.load(env, scrub=False)).settings
+    settings.set("claude_mode", "claude_login")
+    return settings
+
+
+def test_cli_logout_fails_loudly_and_changes_nothing(tmp_path, monkeypatch, capsys):
+    from jobhq import cli
+    settings = _cli_on_a_plan(tmp_path, monkeypatch)
+    monkeypatch.setattr(ClaudeCode, "logout", lambda self: False)
+    assert cli.main(["claude-logout"]) == 1
+    out = capsys.readouterr()
+    assert "couldn't be signed out" in out.err and "is signed out" not in out.out + out.err
+    assert settings.get("claude_mode") == "claude_login"
+
+
+def test_cli_logout_success_switches_to_the_api_key(tmp_path, fake_cli, monkeypatch, capsys):
+    from jobhq import cli
+    settings = _cli_on_a_plan(tmp_path, monkeypatch)
+    monkeypatch.setenv("JOBHQ_CLAUDE_CLI", fake_cli)
+    assert cli.main(["claude-logout"]) == 0
+    assert "Claude Code is signed out. This copy will use an API key if one is saved in Settings." in capsys.readouterr().out
+    assert settings.get("claude_mode") == "api_key"
