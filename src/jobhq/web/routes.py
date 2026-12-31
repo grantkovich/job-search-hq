@@ -965,6 +965,8 @@ def practice_question_page(request: Request, qid: int):
     q = ctx.db.one("SELECT q.*, r.company, r.title FROM practice_questions q LEFT JOIN roles r ON r.id = q.role_id WHERE q.id = ?", (qid,))
     if not q:
         raise not_found()
+    ctx.db.run("UPDATE practice_attempts SET status = 'failed', grade = ? WHERE question_id = ? AND status = 'grading' AND at < ?",  # the job died or was lost
+               (json.dumps({"error": "Grading took too long and was stopped. Submit your answer to try again."}), qid, time.time() - 900))
     attempts = ctx.db.all("SELECT * FROM practice_attempts WHERE question_id = ? ORDER BY id DESC", (qid,))
     for a in attempts:
         a["grade_d"] = json.loads(a["grade"] or "{}")
