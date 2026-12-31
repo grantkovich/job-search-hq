@@ -36,6 +36,15 @@ def test_subscribe_rejects_unknown_push_service(ctx):
         ctx.push.subscribe({"endpoint": "https://attacker.example/collect", "keys": {"p256dh": "a", "auth": "b"}})
 
 
+def test_push_subscribe_route_refuses_unknown_push_service_with_an_error(client, ctx):
+    """The page decides "on" or "off" from this answer."""
+    r = client.post("/push/subscribe", json={"endpoint": "https://attacker.example/collect", "keys": {"p256dh": "a", "auth": "b"}})
+    assert r.status_code == 400
+    trigger = json.loads(r.headers["HX-Trigger"])
+    assert "jobhq:error" in trigger and "jobhq:toast" not in trigger
+    assert ctx.push.count() == 0
+
+
 def test_reminder_fires_once_with_signed_buttons(ctx, pushes):
     ctx.push.subscribe(SUB)
     rid = ctx.reminders.set("Take the assessment", time.time() + 60)
