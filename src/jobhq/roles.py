@@ -115,6 +115,11 @@ def check_pay_order(pay_min, pay_max) -> None:
         raise RoleError("Pay to should be at least Pay from.")
 
 
+def _lf(text: str) -> str:
+    """Browsers send a textarea's line breaks as CRLF, so postings are compared and kept with LF."""
+    return text.replace("\r\n", "\n").replace("\r", "\n").strip()
+
+
 def clean(fields: dict) -> dict:
     out = {}
     for key, value in fields.items():
@@ -140,7 +145,9 @@ def clean(fields: dict) -> dict:
             out[key] = value if isinstance(value, str) else dumps(value or {})
         else:
             text = str(value if value is not None else "").strip()
-            if key not in ("posting", "notes"):
+            if key == "posting":
+                text = _lf(text)  # before the cut, so the extra CRs can't push the end of a long posting off
+            elif key != "notes":
                 text = " ".join(text.split())
             out[key] = text[:limit]
     check_pay_order(out.get("pay_min"), out.get("pay_max"))
@@ -200,6 +207,8 @@ class Roles:
             check_pay_order(data.get("pay_min", row["pay_min"]), data.get("pay_max", row["pay_max"]))
             before = {k: row[k] for k in data}
             changed = {k: v for k, v in data.items() if before[k] != v}
+            if "posting" in changed and _lf(row["posting"]) == changed["posting"]:
+                del changed["posting"]  # an older copy stored with CRLF: same text
             if not changed:
                 return 0
             if changed.get("status") == "applied" and not row["applied_on"] and "applied_on" not in changed:

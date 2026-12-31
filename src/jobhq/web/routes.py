@@ -729,7 +729,8 @@ async def role_update(request: Request, role_id: int):
         audit_id = ctx.roles.update(role_id, fields, actor="user")
     except RoleError as exc:
         return error(str(exc))
-    if "posting" in fields and audit_id and ctx.claude_ready():
+    changed = json.loads(ctx.db.one("SELECT after FROM audit WHERE id = ?", (audit_id,))["after"]) if audit_id else {}
+    if "posting" in changed and ctx.claude_ready():  # the form always sends the posting; only a new one is worth a paid re-score
         ctx.queue.enqueue("score", {"role_id": role_id}, dedupe=f"score:{role_id}:{int(time.time())}")
     if not audit_id:
         return toast("No changes.")
