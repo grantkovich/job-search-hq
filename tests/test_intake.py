@@ -393,6 +393,54 @@ def test_empty_board_is_a_successful_check(ctx, caplog):
     assert checked(ctx)["quiet"] > 1000.0
 
 
+MARK = "Couldn&#39;t read this board at the last check"
+
+
+def watch_line(client, name):
+    """The one company's line under Companies to watch."""
+    section = client.get("/intake").text.split('id="watch"')[1]
+    [line] = [li for li in re.findall(r"<li>.*?</li>", section, re.S) if f"<strong>{name}</strong>" in li]
+    return line
+
+
+def test_inbox_marks_only_the_board_that_failed(client, ctx):
+    watch(ctx, "greenhouse", "gone")
+    watch(ctx, "greenhouse", "healthy")
+    answer_boards(ctx, ("gone", 404, {"status": 404}), HEALTHY)
+    check_boards(ctx)
+    watch(ctx, "greenhouse", "unchecked")
+    line = watch_line(client, "gone")
+    assert MARK in line and "Check the careers link" in line
+    assert MARK not in watch_line(client, "healthy")
+    assert MARK not in watch_line(client, "unchecked")
+
+
+def refuse_connection(request):
+    raise httpx.ConnectError("no connection", request=request)
+
+
+@pytest.mark.parametrize("handler", [
+    lambda request: httpx.Response(404, json={}),
+    refuse_connection,
+    lambda request: httpx.Response(200, json={"ok": False}),
+], ids=["http-error", "no-connection", "wrong-shape"])
+def test_inbox_marks_every_kind_of_failed_check(client, ctx, handler):
+    watch(ctx, "greenhouse", "odd")
+    ctx.http = httpx.Client(transport=httpx.MockTransport(handler))
+    check_boards(ctx)
+    assert MARK in watch_line(client, "odd")
+
+
+def test_inbox_mark_clears_after_a_successful_check_with_no_jobs(client, ctx):
+    watch(ctx, "greenhouse", "quiet")
+    answer_boards(ctx, ("quiet", 404, {}))
+    check_boards(ctx)
+    assert MARK in watch_line(client, "quiet")
+    answer_boards(ctx, ("quiet", 200, {"jobs": []}))
+    check_boards(ctx)
+    assert MARK not in watch_line(client, "quiet")
+
+
 def test_watch_add_from_link(client, ctx):
     client.post("/intake/watch", data={"name": "Acme", "slug": "https://boards.greenhouse.io/acme/jobs/123", "keywords": "ops"})
     row = ctx.db.one("SELECT * FROM watch_companies")
