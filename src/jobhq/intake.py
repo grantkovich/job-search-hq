@@ -345,6 +345,7 @@ def apply_email(ctx: Ctx, item: dict, info: dict) -> tuple[str, str, int | None,
 
 
 async def check_inbox(ctx: Ctx, gmail: Gmail, days: int = 2) -> dict:
+    from .ai.runner import AIUnavailable
     from .ai.tasks import classify_email
 
     if not gmail.connected():
@@ -373,7 +374,13 @@ async def check_inbox(ctx: Ctx, gmail: Gmail, days: int = 2) -> dict:
             counts["new_roles"] += added
             outcome = f"{added} new role{'s' if added != 1 else ''} from {source}"
         else:
-            info = await classify_email(ctx, msg["from"], msg["subject"], msg["body"])
+            try:
+                info = await classify_email(ctx, msg["from"], msg["subject"], msg["body"])
+            except AIUnavailable as exc:  # not saved, so the next check reads it again
+                log.warning("Couldn't read email %s with the AI; it will be tried again", message_id)
+                counts["unread"] = counts.get("unread", 0) + 1
+                counts["reason"] = str(exc)
+                continue
             if info and info["kind"] != "other":
                 kind = "employer"
                 status, outcome, role_id, audit_id = apply_email(ctx, msg, info)

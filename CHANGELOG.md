@@ -4,6 +4,7 @@ Security fixes are listed here as well as in each release's notes, as [SECURITY.
 
 ## Unreleased
 
+- **Emails the AI couldn't read:** a failed AI run no longer marks an employer email as ignored, and a used-up AI budget no longer stops job alerts from being added. The email is tried again at the next check, within the two days of mail each check searches.
 - **Claude sign-out:** if signing your Claude plan out fails, Settings and `jobhq claude-logout` now say so and keep your AI choice, instead of reporting that you're signed out.
 - **Fewer AI re-scores:** saving a role's details now re-scores it only when the posting text changes, not after editing notes or other details.
 - **Security fix, adding roles is rate limited:** adding a role can fetch a link and start an AI scoring run, so it now counts toward the AI limit of 30 requests in 10 minutes, shared with chat, scoring and drafting.

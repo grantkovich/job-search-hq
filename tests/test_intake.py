@@ -6,11 +6,11 @@ from html import unescape
 import httpx
 import pytest
 
-from jobhq.ai.runner import Result
+from jobhq.ai.runner import AIUnavailable, Result
 from jobhq.intake import FetchError, Gmail, apply_email, board_jobs, check_boards, check_inbox, fetch_posting, parse_alert, sender_matches
 from jobhq.roles import RoleError
 
-from .conftest import gmail_message
+from .conftest import drain, gmail_message
 
 LINKEDIN_ALERT = """Your job alert for marketing operations manager
 
@@ -129,6 +129,107 @@ def test_rejection_from_the_company_applies_with_undo(ctx, google, runner):
     assert item["status"] == "applied" and item["audit_id"]
     ctx.roles.undo(item["audit_id"])
     assert ctx.roles.get(rid)["status"] == "applied"
+
+
+BUDGET_USED_UP = "This month's AI budget is used up. Raise it in Settings, or wait until next month."
+FROM_ACME = "Talent <jobs@acmehealth.com>"
+FROM_INITECH = "Talent <jobs@initech.com>"
+
+
+def failed_result(*_):
+    return Result(ok=False, error="The AI run failed. Try again in a minute.")
+
+
+def unavailable(*_):
+    raise AIUnavailable(BUDGET_USED_UP)
+
+
+def inbox_row(ctx, message_id):
+    return ctx.db.one("SELECT * FROM inbox_items WHERE message_id = ?", (message_id,))
+
+
+def email_calls(runner):
+    return sum(c["task"] == "email" for c in runner.calls)
+
+
+def employer_then_alert(ctx, google):
+    connect(ctx)
+    rid = ctx.roles.create({"company": "Initech", "title": "Ops", "status": "applied"})  # not a company in the alert
+    google.messages["e1aaaaaa"] = gmail_message("e1aaaaaa", FROM_INITECH, "Interview", "Can we talk?")
+    google.messages["a1aaaaaa"] = gmail_message("a1aaaaaa", "LinkedIn <jobalerts-noreply@linkedin.com>", "New jobs", LINKEDIN_ALERT)
+    return rid
+
+
+def test_failed_email_run_saves_nothing_about_the_email(ctx, google, runner):
+    connect(ctx)
+    rid = ctx.roles.create({"company": "Acme Health", "title": "Ops", "status": "applied"})
+    runner.script["email"] = failed_result
+    google.messages["e1aaaaaa"] = gmail_message("e1aaaaaa", FROM_ACME, "Interview", "Can we talk?")
+    counts = asyncio.run(check_inbox(ctx, Gmail(ctx)))
+    assert inbox_row(ctx, "e1aaaaaa") is None
+    assert ctx.roles.get(rid)["status"] == "applied"
+    assert counts["applied"] == counts["review"] == 0
+
+
+@pytest.mark.parametrize("broken", [failed_result, unavailable])
+def test_unread_email_does_not_stop_job_alerts(ctx, google, runner, caplog, broken):
+    rid = employer_then_alert(ctx, google)
+    runner.script["email"] = broken
+    with caplog.at_level(logging.WARNING, logger="jobhq.intake"):
+        counts = asyncio.run(check_inbox(ctx, Gmail(ctx)))
+    assert inbox_row(ctx, "e1aaaaaa") is None
+    assert inbox_row(ctx, "a1aaaaaa")["kind"] == "alert"
+    assert counts["new_roles"] == 2 and counts["unread"] == 1 and counts["reason"]
+    assert ctx.roles.get(rid)["status"] == "applied"
+    assert ctx.settings.get("gmail_last_check")
+    [message] = intake_warnings(caplog)
+    assert "e1aaaaaa" in message
+    for private in ("jobs@initech.com", "Talent", "Interview", "Can we talk"):
+        assert private not in message
+
+
+@pytest.mark.parametrize("broken", [failed_result, unavailable])
+def test_later_check_applies_the_unread_email_once(ctx, google, runner, broken):
+    rid = employer_then_alert(ctx, google)
+    runner.script["email"] = broken
+    asyncio.run(check_inbox(ctx, Gmail(ctx)))
+    employer(runner, "interview_request", company="Initech")
+    counts = asyncio.run(check_inbox(ctx, Gmail(ctx)))
+    assert ctx.roles.get(rid)["status"] == "interviewing"
+    item = inbox_row(ctx, "e1aaaaaa")
+    assert (item["kind"], item["status"]) == ("employer", "applied") and item["audit_id"]
+    assert counts["new_roles"] == 0 and counts["applied"] == 1 and "unread" not in counts
+    calls = email_calls(runner)
+    assert asyncio.run(check_inbox(ctx, Gmail(ctx)))["applied"] == 0
+    assert email_calls(runner) == calls
+    ctx.roles.undo(item["audit_id"])
+    assert ctx.roles.get(rid)["status"] == "applied"
+
+
+def test_email_read_as_other_stays_ignored(ctx, google, runner):
+    connect(ctx)
+    employer(runner, "other")
+    google.messages["o1aaaaaa"] = gmail_message("o1aaaaaa", "news@example.com", "Weekly news", "Hello")
+    for _ in range(2):
+        asyncio.run(check_inbox(ctx, Gmail(ctx)))
+    [item] = ctx.db.all("SELECT kind, status FROM inbox_items")
+    assert (item["kind"], item["status"]) == ("ignored", "done")
+    assert email_calls(runner) == 1
+
+
+def test_manual_check_says_how_many_emails_were_not_read(client, ctx, app, google, runner, pushes):
+    ctx.push.subscribe({"endpoint": "https://fcm.googleapis.com/fcm/send/abc", "keys": {"p256dh": "BKey", "auth": "auth"}})
+    employer_then_alert(ctx, google)
+    google.messages["e2aaaaaa"] = gmail_message("e2aaaaaa", FROM_INITECH, "Offer", "Congrats")
+    runner.script["email"] = unavailable
+    assert client.post("/intake/check").status_code == 200
+    asyncio.run(drain(app))
+    job = ctx.db.one("SELECT * FROM jobs WHERE kind = 'inbox'")
+    assert (job["status"], job["attempts"]) == ("done", 1)
+    page = unescape(client.get(f"/jobs/{job['id']}?done_url=/intake").text)
+    assert f"2 emails couldn't be read. {BUDGET_USED_UP} The app will try again." in page
+    [(_, payload)] = pushes
+    assert payload["title"] == "Inbox" and payload["body"] == "2 new roles"
 
 
 def test_lookalike_sender_goes_to_review(ctx, google, runner):

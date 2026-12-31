@@ -292,12 +292,15 @@ def add_profile_questions(ctx: Ctx, role: dict, tools: list[str], daily_cap: int
 
 # ------------------------------------------------------------------- emails
 
-async def classify_email(ctx: Ctx, sender: str, subject: str, body: str) -> dict | None:
+async def classify_email(ctx: Ctx, sender: str, subject: str, body: str) -> dict:
+    """What the email is. Raises AIUnavailable when it couldn't be read, so it isn't taken for one that doesn't matter."""
     prompt = "\n".join([f"From: {untrusted('email sender', sender, 300)}", f"Subject: {untrusted('email subject', subject, 300)}",
                         untrusted("email body", body, 8000)])
     result = await ctx.runner.run("email", EMAIL_SYSTEM, prompt, schema=EMAIL_SCHEMA, max_turns=2, budget_usd=0.1,
                                   model="claude-haiku-5-5")
-    return result.data if result.ok else None
+    if not result.ok:
+        raise AIUnavailable(result.error)
+    return result.data
 
 
 # ---------------------------------------------------------------- documents
