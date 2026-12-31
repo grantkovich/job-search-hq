@@ -76,7 +76,9 @@ def main(argv: list[str] | None = None) -> int:
             print(f"Claude Code: {'signed in' if st['signed_in'] else 'not signed in'} ({st['method']}){' ' + st['error'] if st['error'] else ''}")
             return 0 if st["signed_in"] else 1
         if command == "claude-logout":
-            cc.logout()
+            if not cc.logout():
+                print("Claude Code couldn't be signed out just now, so nothing changed. Try again in a minute.", file=sys.stderr)
+                return 1
             ctx.settings.set("claude_mode", "api_key")
             print("Claude Code is signed out. This copy will use an API key if one is saved in Settings.")
             return 0
