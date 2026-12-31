@@ -338,7 +338,7 @@ def intake_text(client):
 
 
 @pytest.mark.parametrize("status", [403, 500])
-def test_inbox_says_gmail_check_failed_until_one_works(client, ctx, app, google, status):
+def test_inbox_says_the_gmail_check_failed(client, ctx, app, google, status):
     connect(ctx)
     assert GMAIL_NOTE not in intake_text(client)
     break_google(ctx, google, "/users/me/messages", status)
@@ -348,7 +348,14 @@ def test_inbox_says_gmail_check_failed_until_one_works(client, ctx, app, google,
     assert GMAIL_NOTE in note and TRY_AGAIN in note
     for raw in (str(status), "GmailError", "Gmail request failed", "raw-google-detail"):
         assert raw not in note
-    mend_google(ctx, google)  # no messages: a check that finds nothing still counts
+
+
+def test_inbox_note_clears_after_a_gmail_check_that_finds_nothing(client, ctx, app, google):
+    connect(ctx)
+    break_google(ctx, google, "/users/me/messages", 500)
+    run_inbox(ctx, app)
+    assert GMAIL_NOTE in intake_text(client)
+    mend_google(ctx, google)
     run_inbox(ctx, app)
     page = intake_text(client)
     assert GMAIL_NOTE not in page and "Last check " in page
