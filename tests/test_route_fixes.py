@@ -281,3 +281,60 @@ def test_role_delete_unknown_404(c, ctx):
     ctx.roles.create({"company": "Acme", "title": "Ops"})
     assert c.post("/roles/999999/delete").status_code == 404
     assert len(ctx.roles.all()) == 1
+
+
+# ------------------------------------------------------------------ re-scoring from the Details form
+POSTING = "Run the warehouse.\nPlan the week.\n\nPay: $20/hr."
+
+
+def _save_details(c, ctx, rid, **changes):
+    """Send what the Details form on the role page sends: every field, with the stored values unless changed."""
+    role = ctx.roles.get(rid)
+    names = ("company", "title", "location", "work_mode", "pay_min", "pay_max", "posted_on", "url", "notes", "posting")
+    r = c.post(f"/roles/{rid}", data={**{k: str(role[k] or "") for k in names}, **changes})
+    assert r.status_code == 204, err(r)
+
+
+def _score_jobs(ctx) -> list[dict]:
+    return [json.loads(j["payload"]) for j in ctx.db.all("SELECT payload FROM jobs WHERE kind = 'score'")]
+
+
+def _scored_role(ctx, posting: str = POSTING) -> int:
+    ctx.claude_ready = lambda: True
+    return ctx.roles.create({"company": "Acme", "title": "Ops", "posting": posting})
+
+
+def test_details_notes_only_save_does_not_rescore(c, ctx):
+    rid = _scored_role(ctx)
+    _save_details(c, ctx, rid, notes="Called them")
+    assert ctx.roles.get(rid)["notes"] == "Called them"
+    assert _score_jobs(ctx) == []
+
+
+@pytest.mark.parametrize("stored, sent", [("\n", "\r\n"), ("\r\n", "\n")], ids=["sent_crlf", "stored_crlf"])
+def test_details_line_endings_alone_do_not_rescore(c, ctx, stored, sent):
+    rid = _scored_role(ctx)
+    ctx.db.run("UPDATE roles SET posting = ? WHERE id = ?", (POSTING.replace("\n", stored), rid))  # as an older copy has it
+    _save_details(c, ctx, rid, notes="Called them", posting=POSTING.replace("\n", sent))
+    assert _score_jobs(ctx) == []
+    entry = ctx.db.one("SELECT after, summary FROM audit WHERE entity = 'role' AND action = 'update' ORDER BY id DESC")
+    assert json.loads(entry["after"]) == {"notes": "Called them"} and "posting" not in entry["summary"]
+
+
+def test_details_long_crlf_posting_is_kept_whole(c, ctx):
+    posting = ("Short line.\n" * 4_900).strip()
+    sent = posting.replace("\n", "\r\n")
+    assert len(posting) <= 60_000 < len(sent)
+    rid = _scored_role(ctx, posting)
+    _save_details(c, ctx, rid, notes="Called them", posting=sent)
+    assert _score_jobs(ctx) == []
+    assert ctx.roles.get(rid)["posting"] == posting
+
+
+def test_details_changed_posting_rescores_once(c, ctx):
+    rid = _scored_role(ctx)
+    new = POSTING.replace("Plan the week.", "Plan the month.")
+    _save_details(c, ctx, rid, notes="Called them", posting=new.replace("\n", "\r\n"))
+    role = ctx.roles.get(rid)
+    assert role["posting"] == new and role["notes"] == "Called them"
+    assert _score_jobs(ctx) == [{"role_id": rid}]
