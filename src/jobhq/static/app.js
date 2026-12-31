@@ -210,10 +210,14 @@
   }
   async function post(url, body) {
     const r = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json", "X-CSRF-Token": csrf() }, body: JSON.stringify(body), credentials: "same-origin" });
-    const trig = r.headers.get("HX-Trigger");
-    if (trig) { const t = JSON.parse(trig); toast(t["jobhq:toast"] || t["jobhq:error"], !!t["jobhq:error"]); }
-    else if (!r.ok) toast(r.status >= 502 ? "The server isn't responding; it may be restarting. Try again in a minute." : "Something went wrong (" + r.status + "). Try again.", true);
-    return r.ok;
+    const t = JSON.parse(r.headers.get("HX-Trigger") || "{}");
+    const message = t["jobhq:toast"] || t["jobhq:error"];
+    // Only the server's own message confirms it: an ended session can redirect to a 200 sign-in page.
+    const confirmed = r.ok && !!t["jobhq:toast"];
+    if (message) toast(message, !!t["jobhq:error"]);
+    else if (!confirmed) toast(r.ok ? "The server didn't confirm the change. Reload the page and try again."
+      : r.status >= 502 ? "The server isn't responding; it may be restarting. Try again in a minute." : "Something went wrong (" + r.status + "). Try again.", true);
+    return confirmed;
   }
   async function pushState() {
     const el = document.querySelector("[data-push-state]");
@@ -246,7 +250,16 @@
         const perm = await Notification.requestPermission();
         if (perm !== "granted") { toast(perm === "denied" ? BLOCKED : "Notifications weren't allowed. Choose Allow when the browser asks.", true); pushState(); return; }
         const sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64ToBytes(btn.dataset.key) });
-        await post("/push/subscribe", sub.toJSON());
+        let saved = false;
+        try { saved = await post("/push/subscribe", sub.toJSON()); }
+        catch (_) { toast("Can't reach the server. Check your connection.", true); }
+        if (!saved) {
+          // No reminder would reach this device, so drop the browser's subscription. Say "off" even if that fails.
+          await sub.unsubscribe().catch(() => {});
+          const el = document.querySelector("[data-push-state]");
+          if (el) el.textContent = "Notifications are off for this device.";
+          return;
+        }
       } else {
         const sub = await reg.pushManager.getSubscription();
         if (sub) { await post("/push/unsubscribe", { endpoint: sub.endpoint }); await sub.unsubscribe(); }

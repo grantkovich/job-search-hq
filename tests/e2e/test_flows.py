@@ -563,3 +563,97 @@ def test_claude_plan_sign_in_shown_in_settings(signed_in):
     assert toast(page) == "Saved."
     assert page.live.ctx.claude_ready()
     no_problems(page, expect_4xx=True)
+
+
+# ------------------------------------------------------------------ notifications
+
+# Stands in for the browser's push service. The subscription lives in sessionStorage so it survives a reload;
+# setting "e2e:stuck" there makes removing it fail.
+PUSH_STUB = """
+(() => {
+  const KEY = "e2e:push", ENDPOINT = "https://fcm.googleapis.com/fcm/send/e2e";
+  const sub = () => ({
+    endpoint: ENDPOINT,
+    toJSON: () => ({ endpoint: ENDPOINT, keys: { p256dh: "placeholder-p256dh", auth: "placeholder-auth" } }),
+    unsubscribe: async () => {
+      if (sessionStorage.getItem("e2e:stuck")) throw new DOMException("stuck", "AbortError");
+      sessionStorage.removeItem(KEY);
+      return true;
+    },
+  });
+  PushManager.prototype.subscribe = async () => { sessionStorage.setItem(KEY, "1"); return sub(); };
+  PushManager.prototype.getSubscription = async () => (sessionStorage.getItem(KEY) ? sub() : null);
+  Notification.requestPermission = async () => "granted";  // headless browsers may refuse the real prompt
+})();
+"""
+PUSH_ON, PUSH_OFF = "Notifications are on for this device.", "Notifications are off for this device."
+
+
+def push_status(page, expected):
+    page.wait_for_function("text => document.querySelector('[data-push-state]').textContent === text", arg=expected, timeout=8000)
+
+
+def turn_on_notifications(page, answer=None):
+    """Open setup with a stubbed push service and click the button; `answer` handles /push/subscribe."""
+    page.context.grant_permissions(["notifications"])
+    page.add_init_script(PUSH_STUB)
+    if answer:
+        page.route("**/push/subscribe", answer)
+    page.goto("/setup")
+    push_status(page, PUSH_OFF)
+    page.get_by_role("button", name="Turn on notifications").click()
+
+
+def refuse(route):
+    route.fulfill(status=400, headers={"HX-Trigger": '{"jobhq:error": "The server refused this device."}'}, body="")
+
+
+def assert_push_failed(page, message=None):
+    page.wait_for_selector(".toast.bad", timeout=8000)
+    if message:
+        assert message in page.locator(".toast.bad").inner_text()
+    page.wait_for_timeout(500)  # the status starts as "off": give a wrong "on" time to appear
+    push_status(page, PUSH_OFF)
+
+
+def test_notifications_stay_off_when_the_server_rejects_the_subscription(signed_in):
+    page = signed_in
+    turn_on_notifications(page, refuse)
+    assert_push_failed(page, "The server refused this device.")
+    assert page.locator(".toast", has_text=PUSH_ON).count() == 0
+    no_problems(page, expect_4xx=True)
+
+
+def test_notifications_stay_off_when_the_server_cannot_be_reached(signed_in):
+    page = signed_in
+    turn_on_notifications(page, lambda route: route.abort())
+    assert_push_failed(page, "Can't reach the server")
+
+
+def test_notifications_stay_off_without_the_servers_confirmation(signed_in):
+    page = signed_in
+    turn_on_notifications(page, lambda route: route.fulfill(status=200, content_type="text/html", body="<h1>Sign in</h1>"))
+    assert_push_failed(page, "didn't confirm")
+    no_problems(page)
+
+
+def test_notifications_stay_off_after_reload_and_a_second_try_works(signed_in):
+    page = signed_in
+    turn_on_notifications(page, refuse)
+    assert_push_failed(page)
+    page.reload()
+    page.wait_for_timeout(500)
+    push_status(page, PUSH_OFF)
+    page.unroute("**/push/subscribe")
+    page.get_by_role("button", name="Turn on notifications").click()
+    push_status(page, PUSH_ON)
+    assert page.live.ctx.push.count() == 1
+    no_problems(page, expect_4xx=True)
+
+
+def test_notifications_show_off_when_the_browser_cannot_remove_the_subscription(signed_in):
+    page = signed_in
+    page.add_init_script("sessionStorage.setItem('e2e:stuck', '1')")
+    turn_on_notifications(page, refuse)
+    assert_push_failed(page, "The server refused this device.")
+    no_problems(page, expect_4xx=True)
