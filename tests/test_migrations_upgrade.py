@@ -33,7 +33,7 @@ from jobhq.migrations import MIGRATIONS
 
 from .conftest import BASE, FakeClaudeCode, FakeGoogle, FakeRunner, make_env
 
-OLD = len(MIGRATIONS) - 1  # the schema the previous release shipped with (8, before PROFILE_EXTRAS)
+OLD = 8  # the schema the previous release shipped with, before PROFILE_EXTRAS
 NEW_TABLES = ("certifications", "projects", "question_queue")
 SCRIPT = Path(__file__).resolve().parent.parent / "scripts" / "jobsctl"
 
@@ -82,6 +82,8 @@ def make_old_db(path: Path, monkeypatch) -> dict:
                      (now, json.dumps({"field": "pay_target", "value": 190000})))
         conn.execute("INSERT INTO proposals (at, kind, title, payload, source) VALUES (?, 'profile_fact', 'A fact', ?, 'chat')",
                      (now, json.dumps({"text": "Built lead scoring", "experience_id": exp})))
+        conn.execute("INSERT INTO watch_companies (name, board, slug, keywords, last_checked) VALUES ('Globex', 'greenhouse', 'globex', 'ops', ?)",
+                     (now,))
     conn.close()
     return {"exp": exp, "fact": f1, "role": role, "hourly_role": hourly}
 
@@ -118,6 +120,9 @@ def check_upgraded(ctx, ids: dict, before: dict) -> None:
     assert b["pay_floor"] == 95000 and "pay_floor_detail" not in b
     assert ctx.settings.get("paper") == "us-letter" and ctx.claude_mode() == "claude_login"
     assert ctx.proposals.count() == 2
+    watched = db.one("SELECT * FROM watch_companies")
+    assert (watched["name"], watched["board"], watched["slug"], watched["keywords"]) == ("Globex", "greenhouse", "globex", "ops")
+    assert watched["check_failed"] is None
 
     text = ctx.profile.as_text()  # the scoring and drafting prompts start from this
     assert "Base pay floor: 95,000 a year; target: 110,000 a year" in text
@@ -143,6 +148,8 @@ def check_pages_and_documents(ctx, ids: dict) -> None:
         assert low_pay.status_code == 200 and "$42,000 a year (about $20 an hour)" in low_pay.text
         for path in ("/", "/roles", "/roles?show=pipeline", "/outreach", "/reminders", "/suggestions", "/documents"):
             assert c.get(path).status_code == 200, path
+        watched_page = c.get("/intake").text
+        assert "<strong>Globex</strong>" in watched_page and "read this board" not in watched_page
         # Re-saving the old profile unchanged keeps the old numbers, now with what was typed alongside.
         form = {k: v for k, v in ctx.profile.basics().items() if not isinstance(v, list)}
         form.update(target_titles="Operations Manager", work_modes=["remote", "hybrid"], target_sectors="Hospitals", avoid="Call centers",

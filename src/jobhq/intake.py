@@ -437,6 +437,7 @@ def check_boards(ctx: Ctx) -> dict:
             jobs = board_jobs(ctx, company["board"], company["slug"])
         except (httpx.HTTPError, ValueError, KeyError, TypeError, AttributeError) as exc:  # the last three: wrongly shaped JSON
             log.warning("board %s/%s failed: %s", company["board"], company["slug"], type(exc).__name__)
+            ctx.db.run("UPDATE watch_companies SET check_failed = ? WHERE id = ?", (time.time(), company["id"]))
             continue
         words = [w.strip().lower() for w in company["keywords"].split(",") if w.strip()]
         for job in jobs:
@@ -452,7 +453,7 @@ def check_boards(ctx: Ctx) -> dict:
                 added += 1
             except RoleError:
                 log.warning("Couldn't save a %s board job as a role: %s", company["board"], job["ref"])
-        ctx.db.run("UPDATE watch_companies SET last_checked = ? WHERE id = ?", (time.time(), company["id"]))
+        ctx.db.run("UPDATE watch_companies SET last_checked = ?, check_failed = NULL WHERE id = ?", (time.time(), company["id"]))
     return {"added": added}
 
 
