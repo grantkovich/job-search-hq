@@ -714,6 +714,15 @@ def test_signed_out_notification_button_says_nothing_changed(signed_in, action):
     text = f"{note['title']} {note['body']}".lower()
     assert "nothing changed" in text and "sign in" in text
     assert reminder_rows(page.live.ctx) == before
+    no_problems(page, expect_4xx=True)
+
+
+def test_follow_up_notification_has_no_buttons_and_opens_reminders(signed_in):
+    page = signed_in
+    worker = service_worker(page)
+    _, token = new_reminder(page.live.ctx)
+    page.context.clear_cookies()
+    note = only_follow_up(tap(worker, "done", token))
     assert not note.get("actions") and note["data"]["url"] == "/reminders"
     opened = worker.evaluate(TAP, {"action": "", "data": note["data"]})
     assert opened["opened"] == [f"{page.live.base}/reminders"] and opened["shown"] == []
