@@ -84,6 +84,10 @@ def make_worker(ctx: Ctx) -> Worker:
                      f"{counts['applied']} updates" if counts.get("applied") else "",
                      f"{counts['review']} to review" if counts.get("review") else ""]
             await asyncio.to_thread(ctx.push.send, "Inbox", ", ".join(p for p in parts if p), "/intake", tag="inbox")
+        unread = counts.get("unread")
+        if unread:  # the job is done (no retry now); the status line shows the error
+            return {**counts, "ok": False, "error": f"{unread} email{'s' if unread != 1 else ''} couldn't be read. "
+                                                    f"{counts['reason']} The app will try again."}
         return counts
 
     @w.on("boards")

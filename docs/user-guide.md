@@ -172,6 +172,7 @@ The **Inbox** page shows what came in from Gmail and what the app did with it. *
 - **Everything else waits for you to review**, with no change made. That includes scheduling and test sites anyone can sign up for (Calendly, HackerRank, Google Forms and the like). The Inbox says why, for example "Sender … isn't Acme or a hiring system naming it" or "(no matching role)".
 - **It never** marks you as hired, never reopens a role you closed ("not reopening it"), and never moves a role backwards, for example from interviewing back to applied ("this email would move it backwards").
 - **Every change has Undo.** Use **Dismiss** to clear something you've dealt with.
+- **If the AI can't read an email** (for example, this month's budget is used up), job alerts are still added, the email is left for the next check, and **Check Gmail now** tells you how many weren't read and why. Each check only looks at the last two days of mail, so if the problem lasts longer than that, read those emails in Gmail yourself.
 
 **Companies to watch:** many companies list their jobs on Greenhouse, Lever or Ashby. Open the company's careers page, and if its address starts with `boards.greenhouse.io`, `jobs.lever.co` or `jobs.ashbyhq.com`, you can watch it:
 1. Enter the company name and paste that careers link.
