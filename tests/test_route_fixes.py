@@ -338,3 +338,46 @@ def test_details_changed_posting_rescores_once(c, ctx):
     role = ctx.roles.get(rid)
     assert role["posting"] == new and role["notes"] == "Called them"
     assert _score_jobs(ctx) == [{"role_id": rid}]
+
+
+# ------------------------------------------------------------------ re-scoring from "fetch from link"
+LINK = "https://jobs.example.com/1"
+PAGE_LINES = ["Run the warehouse on weekdays and keep the stock counts right.", "Plan the week with the drivers and the loading crew.",
+              "Train new staff on safety, scanners and the returns process.", "Report delays to the site lead the same day.",
+              "Pay: $20/hr."]
+
+
+def _serve_page(ctx, monkeypatch):
+    import jobhq.intake as intake
+    monkeypatch.setattr(intake, "_public", lambda host: True)
+    body = "".join(f"<p>{line}</p>" for line in PAGE_LINES)
+    ctx.http = httpx.Client(transport=httpx.MockTransport(lambda request: httpx.Response(200, html=body)))
+
+
+def _fetch_from_link(c, rid):
+    r = c.post(f"/roles/{rid}/fetch")
+    assert r.status_code == 204 and not err(r), err(r)
+
+
+@pytest.mark.parametrize("connected", [True, False], ids=["ai_connected", "no_ai"])
+def test_fetch_from_link_new_posting_rescores_only_with_ai(c, ctx, monkeypatch, connected):
+    _serve_page(ctx, monkeypatch)
+    ctx.claude_ready = lambda: connected
+    rid = ctx.roles.create({"company": "Acme", "title": "Ops", "url": LINK, "posting": POSTING})
+    _fetch_from_link(c, rid)
+    posting = ctx.roles.get(rid)["posting"]
+    assert len(posting) >= 200 and all(line in posting for line in PAGE_LINES)
+    assert _score_jobs(ctx) == ([{"role_id": rid}] if connected else [])
+
+
+@pytest.mark.parametrize("newline", ["\n", "\r\n"], ids=["stored_lf", "stored_crlf"])
+def test_fetch_from_link_unchanged_posting_does_not_rescore(c, ctx, monkeypatch, newline):
+    from jobhq.intake import fetch_posting
+    _serve_page(ctx, monkeypatch)
+    ctx.claude_ready = lambda: True
+    rid = ctx.roles.create({"company": "Acme", "title": "Ops", "url": LINK})
+    text = fetch_posting(ctx, LINK).replace("\r\n", "\n")
+    assert "\n" in text and len(text) >= 200
+    ctx.db.run("UPDATE roles SET posting = ? WHERE id = ?", (text.replace("\n", newline), rid))  # CRLF: as an older copy has it
+    _fetch_from_link(c, rid)
+    assert _score_jobs(ctx) == []

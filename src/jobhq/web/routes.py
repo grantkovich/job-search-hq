@@ -790,7 +790,8 @@ def role_fetch(request: Request, role_id: int):
         return error(str(exc))
     if len(text) < 200:
         return error("That page had almost no text (it may need a login). Paste the posting instead.")
-    ctx.roles.update(role_id, {"posting": text}, actor="user", summary="Fetched the posting")
+    if ctx.roles.update(role_id, {"posting": text}, actor="user", summary="Fetched the posting") and ctx.claude_ready():  # 0: same text
+        ctx.queue.enqueue("score", {"role_id": role_id}, dedupe=f"score:{role_id}:{int(time.time())}")
     return refresh(request, "Posting fetched from the link.")
 
 
