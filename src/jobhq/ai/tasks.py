@@ -6,6 +6,7 @@ which claims a document may make).
 """
 from __future__ import annotations
 
+import logging
 import time
 
 from ..context import Ctx
@@ -13,6 +14,8 @@ from ..db import dumps, loads
 from ..roles import RoleError
 from .runner import AIUnavailable, Result, untrusted
 from .toolbox import Toolbox, today_line
+
+log = logging.getLogger("jobhq.ai")
 
 VOICE = ("Write plainly and briefly, like a sharp, warm career coach. No hype, no filler, no em dashes. "
          "Use short paragraphs or short lists. Never claim you did something unless a tool call did it.")
@@ -352,12 +355,16 @@ async def grade_answer(ctx: Ctx, attempt_id: int) -> dict:
               + (f"\n\nLast try scored {prev['total']}/20: {loads(prev['grade'], {}).get('fix', '')}" if prev else ""))
     try:
         result = await ctx.runner.run("practice_grade", PRACTICE_SYSTEM, prompt, schema=GRADE_SCHEMA, max_turns=2, budget_usd=0.25)
+        if result.ok:
+            g = result.data
+            total = sum(max(1, min(5, int(g[k]))) for k in ("structure", "evidence", "fit", "length"))
+            ctx.db.run("UPDATE practice_attempts SET status = 'graded', grade = ?, total = ? WHERE id = ?", (dumps(g), total, attempt_id))
+            return {"ok": True, "total": total}
+        error = result.error
     except AIUnavailable as exc:
-        result = Result(ok=False, error=str(exc))
-    if not result.ok:
-        ctx.db.run("UPDATE practice_attempts SET status = 'failed', grade = ? WHERE id = ?", (dumps({"error": result.error}), attempt_id))
-        return {"ok": False}
-    g = result.data
-    total = sum(max(1, min(5, int(g[k]))) for k in ("structure", "evidence", "fit", "length"))
-    ctx.db.run("UPDATE practice_attempts SET status = 'graded', grade = ?, total = ? WHERE id = ?", (dumps(g), total, attempt_id))
-    return {"ok": True, "total": total}
+        error = str(exc)
+    except Exception as exc:  # no retry: say so now rather than spin, and don't pay for the AI twice
+        log.warning("grading attempt %s failed: %s", attempt_id, type(exc).__name__)
+        error = "Something went wrong while grading. Submit your answer to try again."
+    ctx.db.run("UPDATE practice_attempts SET status = 'failed', grade = ? WHERE id = ?", (dumps({"error": error}), attempt_id))
+    return {"ok": False}

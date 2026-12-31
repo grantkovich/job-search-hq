@@ -4,6 +4,7 @@ import html
 import io
 import json
 import re
+import time
 import zipfile
 
 import pytest
@@ -147,6 +148,75 @@ def test_practice_grade_fails_cleanly_when_the_ai_is_unavailable(client, ctx, ru
     assert f"Grading failed: {message}" in after and "I led the HubSpot migration in six weeks." in after
     assert [j["status"] for j in ctx.db.all("SELECT status FROM jobs WHERE kind = 'grade'")] == ["done"]
     assert [c["task"] for c in runner.calls].count("practice_grade") == 1
+
+
+def attempt_tag(page, aid):
+    return re.search(rf'<div id="attempt-body-{aid}"[^>]*>', page).group(0)
+
+
+SCORES = {"structure": 4, "evidence": 3, "fit": 4, "length": 5, "worked": "Clear.", "fix": "Add a number.", "follow_up": "And then?"}
+
+
+def _crash(*_):
+    raise RuntimeError("secret detail")
+
+
+@pytest.mark.parametrize("grader", [
+    lambda *_: Result(ok=True, data={k: v for k, v in SCORES.items() if k != "evidence"}),
+    lambda *_: Result(ok=True, data={**SCORES, "fit": "great"}),
+    _crash,
+], ids=["missing-score", "score-not-a-number", "runner-raises"])
+def test_practice_grade_fails_cleanly_when_grading_breaks(client, ctx, runner, app, grader):
+    ctx.settings.set("claude_api_key", "sk-ant-x")
+    runner.script["practice_grade"] = grader
+    response = client.post("/practice/question", data={"question": "Tell me about a migration you led."})
+    qid = int(response.headers["hx-redirect"].rsplit("/", 1)[1])
+    client.post(f"/practice/q/{qid}/answer", data={"answer": "I led the HubSpot migration in six weeks."})
+
+    asyncio.run(drain(app))
+
+    message = "Something went wrong while grading. Submit your answer to try again."
+    attempt = ctx.db.one("SELECT * FROM practice_attempts")
+    assert attempt["status"] == "failed" and json.loads(attempt["grade"]) == {"error": message}
+    page = html.unescape(client.get(f"/practice/q/{qid}").text)
+    tag = attempt_tag(page, attempt["id"])
+    assert "hx-get" not in tag and "hx-trigger" not in tag and "Grading…" not in page
+    assert f"Grading failed: {message}" in page and "I led the HubSpot migration in six weeks." in page
+    assert "secret detail" not in page
+    assert [j["status"] for j in ctx.db.all("SELECT status FROM jobs WHERE kind = 'grade'")] == ["done"]
+    assert [c["task"] for c in runner.calls].count("practice_grade") == 1
+
+
+def _attempt(ctx, qid, answer, age):
+    aid = practice.add_attempt(ctx, qid, answer, "typed", None)
+    ctx.db.run("UPDATE practice_attempts SET at = ? WHERE id = ?", (time.time() - age, aid))
+    return aid
+
+
+def test_practice_page_stops_an_attempt_whose_grade_job_was_lost(client, ctx):
+    qid = practice.new_question(ctx, None, "Tell me about a migration you led.", "")
+    aid = _attempt(ctx, qid, "I led the HubSpot migration in six weeks.", 901)
+
+    page = html.unescape(client.get(f"/practice/q/{qid}").text)
+
+    assert ctx.db.one("SELECT status FROM practice_attempts WHERE id = ?", (aid,))["status"] == "failed"
+    assert "Grading failed:" in page and "took too long" in page and "try again" in page.lower()
+    assert "I led the HubSpot migration in six weeks." in page and "Grading…" not in page
+    tag = attempt_tag(page, aid)
+    assert "hx-get" not in tag and "hx-trigger" not in tag
+
+
+def test_practice_time_limit_leaves_recent_and_graded_attempts_alone(client, ctx):
+    qid = practice.new_question(ctx, None, "Tell me about a migration you led.", "")
+    graded = _attempt(ctx, qid, "I led the HubSpot migration in six weeks.", 2000)
+    ctx.db.run("UPDATE practice_attempts SET status = 'graded', grade = ?, total = 16 WHERE id = ?", (json.dumps(SCORES), graded))
+    recent = _attempt(ctx, qid, "I moved the whole team to a new CRM.", 60)
+
+    page = client.get(f"/practice/q/{qid}").text
+
+    rows = {r["id"]: r for r in ctx.db.all("SELECT * FROM practice_attempts")}
+    assert rows[recent]["status"] == "grading" and "hx-get=" in attempt_tag(page, recent)
+    assert rows[graded]["status"] == "graded" and "16/20" in page and "hx-get" not in attempt_tag(page, graded)
 
 
 def test_voice_is_off_unless_enabled(ctx):
