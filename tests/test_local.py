@@ -248,6 +248,42 @@ def test_local_sh_needs_setup_and_answers(local_sh):
     assert local_sh("help").returncode == 0 and local_sh("nonsense").returncode == 1
 
 
+def _set_up_then_restore(local_sh, tmp_path, key=None):
+    """Set up, then restore a backup holding app.db, and settings.env too when it has a key."""
+    assert local_sh("setup").returncode == 0
+    before = _settings(local_sh.folder)
+    backup = tmp_path / "backup"
+    backup.mkdir()
+    (backup / "app.db").write_text("backed up")
+    if key:
+        (backup / "settings.env").write_text(f"JOBHQ_SECRET={key}\n")
+    local_sh.log.write_text("")  # setup ran `up -d` too
+    return before, local_sh("restore", str(backup))
+
+
+def _assert_started_after_restoring(log: Path):
+    calls = log.read_text().splitlines()
+    restored = calls.index("start -a jobhq-local-restore")
+    assert any(c.startswith("compose ") and c.endswith(" up -d") for c in calls[restored + 1:]), calls
+
+
+def test_local_sh_restore_without_settings_env_keeps_the_key(local_sh, tmp_path):
+    before, r = _set_up_then_restore(local_sh, tmp_path)
+    assert r.returncode == 0, r.stderr
+    assert "the current key is kept" in r.stderr
+    assert _settings(local_sh.folder) == before
+    _assert_started_after_restoring(local_sh.log)
+
+
+def test_local_sh_restore_takes_the_backups_key(local_sh, tmp_path):
+    key = "placeholder-key-".ljust(43, "x")
+    before, r = _set_up_then_restore(local_sh, tmp_path, key)
+    assert r.returncode == 0, r.stderr
+    assert "Took the backup's key" in r.stderr
+    assert _settings(local_sh.folder) == {**before, "JOBHQ_SECRET": key}
+    _assert_started_after_restoring(local_sh.log)
+
+
 def test_local_codex_container_holds_only_its_token():
     base = yaml.safe_load((REPO / "deploy/local/compose.yaml").read_text())
     assert "codex" not in base["services"] and "JOBHQ_CODEX_URL" not in base["services"]["app"]["environment"]
