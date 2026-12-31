@@ -1,6 +1,7 @@
 """Every user flow, in a real browser, with the background worker running."""
 import io
 import re
+import time
 import zipfile
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -649,6 +650,129 @@ def test_notifications_stay_off_after_reload_and_a_second_try_works(signed_in):
     push_status(page, PUSH_ON)
     assert page.live.ctx.push.count() == 1
     no_problems(page, expect_4xx=True)
+
+
+# ----------------------------------------------------------- notification buttons
+
+# Runs inside the service worker: hands its real notificationclick handler a tap and waits for the work it
+# asked to be kept alive for. The event and showNotification are stand-ins, because headless Chromium may
+# refuse notifications and only a real tap may call waitUntil.
+TAP = """
+async ({ action, data }) => {
+  const shown = [], opened = [], work = [], unhandled = [];
+  let closed = false;
+  self.addEventListener("unhandledrejection", (e) => unhandled.push(String(e.reason)));
+  self.registration.showNotification = async (title, options) => { shown.push({ title, ...options }); };
+  self.clients.matchAll = async () => [];
+  self.clients.openWindow = async (url) => { opened.push(url); };
+  const event = new Event("notificationclick");
+  Object.defineProperties(event, {
+    action: { value: action },
+    notification: { value: { data, close: () => { closed = true; } } },
+    waitUntil: { value: (promise) => work.push(promise) },
+  });
+  self.dispatchEvent(event);
+  await Promise.all(work);
+  return { shown, opened, closed, unhandled };
+}
+"""
+
+
+def service_worker(page):
+    page.goto("/")
+    page.evaluate("navigator.serviceWorker.ready.then(() => true)")
+    return wait_for(lambda: page.context.service_workers)[0]
+
+
+def tap(worker, action, token):
+    return worker.evaluate(TAP, {"action": f"{action}|{token}", "data": {"url": "/reminders"}})
+
+
+def new_reminder(ctx):
+    rid = ctx.reminders.set("Send the thank-you note", time.time() + 3600)
+    return rid, ctx.reminders.action_token(rid)
+
+
+def reminder_rows(ctx):
+    return [dict(r) for r in ctx.db.all("SELECT * FROM reminders ORDER BY id")]
+
+
+def only_follow_up(result):
+    assert result["closed"] and result["unhandled"] == []
+    assert len(result["shown"]) == 1, result["shown"]
+    return result["shown"][0]
+
+
+@pytest.mark.parametrize("action", ["done", "snooze"])
+def test_signed_out_notification_button_says_nothing_changed(signed_in, action):
+    page = signed_in
+    worker = service_worker(page)
+    _, token = new_reminder(page.live.ctx)
+    before = reminder_rows(page.live.ctx)
+    page.context.clear_cookies()
+    note = only_follow_up(tap(worker, action, token))
+    text = f"{note['title']} {note['body']}".lower()
+    assert "nothing changed" in text and "sign in" in text
+    assert reminder_rows(page.live.ctx) == before
+    no_problems(page, expect_4xx=True)
+
+
+def test_follow_up_notification_has_no_buttons_and_opens_reminders(signed_in):
+    page = signed_in
+    worker = service_worker(page)
+    _, token = new_reminder(page.live.ctx)
+    page.context.clear_cookies()
+    note = only_follow_up(tap(worker, "done", token))
+    assert not note.get("actions") and note["data"]["url"] == "/reminders"
+    opened = worker.evaluate(TAP, {"action": "", "data": note["data"]})
+    assert opened["opened"] == [f"{page.live.base}/reminders"] and opened["shown"] == []
+    no_problems(page, expect_4xx=True)
+
+
+@pytest.mark.parametrize("refusal", ["handled", "forged"])
+def test_refused_notification_button_says_nothing_changed(signed_in, refusal):
+    page = signed_in
+    ctx = page.live.ctx
+    worker = service_worker(page)
+    rid, token = new_reminder(ctx)
+    if refusal == "handled":
+        ctx.reminders.done(rid)
+    else:
+        token = "forged.token"
+    before = reminder_rows(ctx)
+    note = only_follow_up(tap(worker, "done", token))
+    assert "nothing changed" in note["body"].lower()
+    assert reminder_rows(ctx) == before
+    no_problems(page, expect_4xx=True)
+
+
+@pytest.mark.parametrize("action", ["done", "snooze"])
+def test_working_notification_button_shows_no_follow_up(signed_in, action):
+    page = signed_in
+    ctx = page.live.ctx
+    worker = service_worker(page)
+    rid, token = new_reminder(ctx)
+    result = tap(worker, action, token)
+    assert result["closed"] and result["shown"] == [] and result["unhandled"] == []
+    assert ctx.reminders.get(rid)["status"] == "done"
+    assert len(ctx.reminders.pending()) == (1 if action == "snooze" else 0)
+    no_problems(page)
+
+
+@pytest.mark.parametrize("answer", [
+    'Promise.reject(new TypeError("Failed to fetch"))',
+    "Promise.resolve(new Response('', { status: 500 }))",
+    "Promise.resolve(new Response('<h1>Sign in</h1>', { status: 200 }))",
+], ids=["offline", "server-error", "unexpected-200"])
+def test_unconfirmed_notification_button_points_to_reminders(signed_in, answer):
+    page = signed_in
+    worker = service_worker(page)
+    _, token = new_reminder(page.live.ctx)
+    worker.evaluate(f"() => {{ self.fetch = () => {answer}; }}")
+    note = only_follow_up(tap(worker, "done", token))
+    text = f"{note['title']} {note['body']}"
+    assert "Reminders" in text and "nothing changed" not in text.lower()
+    no_problems(page)
 
 
 def test_notifications_show_off_when_the_browser_cannot_remove_the_subscription(signed_in):
