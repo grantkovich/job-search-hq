@@ -164,7 +164,17 @@ def expire_leases(ctx):
     ctx.db.run("UPDATE jobs SET locked_until = 0 WHERE status = 'running'")
 
 
-@pytest.mark.parametrize("max_attempts, claims", [(1, 2), (2, 2), (3, 3)])
+def test_one_attempt_job_is_retried_only_once_after_a_crash(ctx):
+    q = Queue(ctx.db)
+    jid = q.enqueue("x", max_attempts=1)
+    for attempt in (1, 2):
+        job = q.claim()
+        assert (job["id"], job["attempts"]) == (jid, attempt)
+        expire_leases(ctx)
+    assert q.claim() is None
+
+
+@pytest.mark.parametrize("max_attempts, claims", [(2, 2), (3, 3)])
 def test_job_that_keeps_crashing_is_failed(ctx, max_attempts, claims):
     q = Queue(ctx.db)
     jid = q.enqueue("x", max_attempts=max_attempts)
