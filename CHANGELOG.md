@@ -4,6 +4,7 @@ Security fixes are listed here as well as in each release's notes, as [SECURITY.
 
 ## Unreleased
 
+- **Security fix, re-scores from posting edits are rate limited:** saving a changed posting now counts toward the AI limit of 30 requests in 10 minutes. Past the limit the role is still saved but not re-scored, and the message says so.
 - **Gmail that can't be checked:** if a Gmail check fails, Inbox now says it couldn't check Gmail and that the app will try again. The note clears after the next check that works.
 - **Practice grading that fails:** if grading breaks, or is still running after 15 minutes, the question page now says so and asks you to submit your answer again, instead of showing **Grading…** for good.
 - **Job boards that can't be read:** if a watched company's job board fails its check, Inbox now says so under **Companies to watch** and asks you to check the careers link. The note clears after the next check that works.

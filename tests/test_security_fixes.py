@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import json
 import os
 import socket
 import subprocess
@@ -171,6 +172,76 @@ def test_adding_roles_is_refused_after_the_ai_limit(client, ctx):
     assert refused.status_code == 429 and "Too many requests" in refused.text
     assert ctx.db.value("SELECT COUNT(*) FROM roles") == 30
     assert client.get("/roles").status_code == 200
+
+
+def _ai_roles(ctx, n: int) -> list[int]:
+    ctx.claude_ready = lambda: True
+    return [ctx.roles.create({"company": "Acme", "title": f"Ops {i}", "posting": "Old posting"}) for i in range(n)]
+
+
+def _scored(ctx) -> list[int]:
+    return [json.loads(j["payload"])["role_id"] for j in ctx.db.all("SELECT payload FROM jobs WHERE kind = 'score' ORDER BY id")]
+
+
+def test_posting_changes_stop_queuing_scores_at_the_ai_limit_and_are_still_saved(client, ctx):
+    roles = _ai_roles(ctx, 31)
+    replies = [client.post(f"/roles/{rid}", data={"posting": f"New posting {rid}"}) for rid in roles]
+    assert _scored(ctx) == roles[:30]
+    assert all(r.status_code == 204 for r in replies)
+    assert json.loads(replies[29].headers["HX-Trigger"]) == {"jobhq:toast": "Saved."}
+    last = replies[30]
+    assert last.headers["HX-Refresh"] == "true"
+    message = json.loads(last.headers["HX-Trigger"])["jobhq:toast"]
+    assert "Saved, but not re-scored" in message and "AI limit" in message and "in a few minutes" in message
+    assert ctx.roles.get(roles[30])["posting"] == f"New posting {roles[30]}"
+
+
+def test_posting_change_over_the_limit_is_saved_and_says_it_was_not_rescored(client, ctx):
+    (rid,) = _ai_roles(ctx, 1)
+    for _ in range(30):
+        client.post(f"/roles/{rid}/score")
+    reply = client.post(f"/roles/{rid}", data={"posting": "New posting"})
+    assert reply.status_code == 204 and reply.headers["HX-Refresh"] == "true"
+    assert json.loads(reply.headers["HX-Trigger"]) == {
+        "jobhq:toast": "Saved, but not re-scored: you've reached the AI limit. Press Re-score or Score fit in a few minutes."}
+    assert ctx.roles.get(rid)["posting"] == "New posting"
+
+
+def test_other_ai_requests_use_up_the_posting_change_allowance(client, ctx):
+    (rid,) = _ai_roles(ctx, 1)
+    for n in range(30):
+        assert client.post("/roles", data={"company": "Acme", "title": f"Added {n}"}).status_code != 429
+    assert client.post(f"/roles/{rid}", data={"posting": "New posting"}).status_code == 204
+    assert _scored(ctx) == []
+
+
+def test_posting_changes_use_up_the_allowance_for_other_ai_requests(client, ctx):
+    roles = _ai_roles(ctx, 30)
+    for rid in roles:
+        client.post(f"/roles/{rid}", data={"posting": "New posting"})
+    assert client.post(f"/roles/{roles[0]}/score").status_code == 429
+
+
+def test_edits_that_leave_the_posting_alone_skip_the_ai_limit(client, ctx):
+    (rid,) = _ai_roles(ctx, 1)
+    for n in range(20):
+        status = "saved" if n % 2 else "applied"
+        assert client.post(f"/roles/{rid}", data={"status": status}).status_code == 204
+        assert client.post(f"/roles/{rid}", data={"notes": f"Note {n}", "posting": "Old posting"}).status_code == 204
+    assert ctx.roles.get(rid)["status"] == "saved" and ctx.roles.get(rid)["notes"] == "Note 19"
+    assert _scored(ctx) == []
+    client.post(f"/roles/{rid}", data={"posting": "New posting"})
+    assert _scored(ctx) == [rid]
+
+
+def test_posting_edits_still_save_after_the_ai_limit_is_used_up_by_others(client, ctx):
+    (rid,) = _ai_roles(ctx, 1)
+    for _ in range(30):
+        client.post(f"/roles/{rid}/score")
+    assert client.post(f"/roles/{rid}/score").status_code == 429
+    saved = client.post(f"/roles/{rid}", data={"notes": "Still saved", "posting": "Old posting"})
+    assert json.loads(saved.headers["HX-Trigger"]) == {"jobhq:toast": "Saved."}
+    assert ctx.roles.get(rid)["notes"] == "Still saved"
 
 
 # ------------------------------------------------------------ 7. failed runs still count

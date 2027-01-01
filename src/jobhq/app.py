@@ -20,7 +20,7 @@ from .ai.runner import AIUnavailable
 from .auth import cookie_name
 from .context import Ctx, build
 from .intake import Gmail, check_boards, check_inbox
-from .security import GuardMiddleware
+from .security import GuardMiddleware, RateLimiter
 from .web import common
 from .web.routes import router
 from .worker import Schedule, Worker, daily_at, every_minutes
@@ -140,6 +140,7 @@ def create_app(ctx: Ctx | None = None, run_worker: bool = True) -> FastAPI:
     app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
     app.state.ctx = ctx
     app.state.worker = worker
+    app.state.limiter = RateLimiter()  # shared by the guard and routes that only sometimes start a paid run
     app.include_router(router)
     app.mount("/static", StaticFiles(directory=str(STATIC)), name="static")
 
@@ -183,7 +184,7 @@ def create_app(ctx: Ctx | None = None, run_worker: bool = True) -> FastAPI:
         return HTMLResponse("<!doctype html><title>Error</title><p>Something went wrong. It was logged.</p><p><a href='/'>Back</a></p>",
                             status_code=500)
 
-    app.add_middleware(GuardMiddleware, config=ctx.config, sessions=ctx.sessions)
+    app.add_middleware(GuardMiddleware, config=ctx.config, sessions=ctx.sessions, limiter=app.state.limiter)
     hosts = [ctx.config.host] + (["testserver"] if ctx.config.host in ("localhost", "127.0.0.1") else [])
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=hosts + ["localhost", "127.0.0.1"])  # the container health check
     return app

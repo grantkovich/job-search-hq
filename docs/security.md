@@ -27,7 +27,7 @@ Job Search HQ holds sensitive things: a person's work history, job applications,
   - `Referrer-Policy: no-referrer`.
   - `Cache-Control: no-store` on every page.
   - The microphone is allowed for this site only.
-- **Limits:** rate limits on sign-in, on every request that can start an AI run or fetch a link (matched by route pattern), and on uploads. Bodies are limited to 1 MB, except the voice recording upload (25 MB). There's an allowlist of host names, and API docs are turned off.
+- **Limits:** rate limits on sign-in, on every request that can start an AI run or fetch a link (matched by route pattern; saving a role is counted only when a changed posting starts a re-score, and past the limit it is saved without one), and on uploads. Bodies are limited to 1 MB, except the voice recording upload (25 MB). There's an allowlist of host names, and API docs are turned off.
 - **Redirects** go only to paths on the copy itself; `//host`, `/\host` and control characters are refused.
 - **Notification buttons** carry a signed token that works once: after Done or Snooze the reminder is handled and the token does nothing.
 - **The sign-in page** shows only fixed messages, never text from the link.

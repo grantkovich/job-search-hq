@@ -732,6 +732,9 @@ async def role_update(request: Request, role_id: int):
         return error(str(exc))
     changed = json.loads(ctx.db.one("SELECT after FROM audit WHERE id = ?", (audit_id,))["after"]) if audit_id else {}
     if "posting" in changed and ctx.claude_ready():  # the form always sends the posting; only a new one is worth a paid re-score
+        # The path stays out of AI_PATHS so status and note edits aren't limited: only a re-score takes from the AI limit.
+        if not request.app.state.limiter.allow("ai", request.client.host if request.client else "?"):
+            return refresh(request, "Saved, but not re-scored: you've reached the AI limit. Press Re-score or Score fit in a few minutes.")
         ctx.queue.enqueue("score", {"role_id": role_id}, dedupe=f"score:{role_id}:{int(time.time())}")
     if not audit_id:
         return toast("No changes.")
