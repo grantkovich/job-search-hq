@@ -18,15 +18,28 @@ def restore(data: Path, source: Path) -> Path:
         sys.exit("That folder isn't a Job Search HQ backup: it has no app.db.")
     keep = data / f"replaced-{time.strftime('%Y%m%d-%H%M%S')}"  # what it replaces, in case the wrong backup was picked
     keep.mkdir()
-    for name in ("app.db", "app.db-wal", "app.db-shm", "files"):
-        if (data / name).exists():
-            shutil.move(data / name, keep / name)
-    shutil.copyfile(source / "app.db", data / "app.db")
-    if (source / "files").is_dir():
-        shutil.copytree(source / "files", data / "files")
-    if os.geteuid() == 0:
-        for path in [data, *data.rglob("*")]:
-            os.chown(path, APP_UID, APP_UID, follow_symlinks=False)
+    moved, copying = [], False
+    try:
+        for name in ("app.db", "app.db-wal", "app.db-shm", "files"):
+            if (data / name).exists():
+                (data / name).rename(keep / name)  # all or nothing, unlike shutil.move, so `moved` is exact
+                moved.append(name)
+        copying = True
+        shutil.copyfile(source / "app.db", data / "app.db")
+        if (source / "files").is_dir():
+            shutil.copytree(source / "files", data / "files")
+        if os.geteuid() == 0:
+            for path in [data, *data.rglob("*")]:
+                os.chown(path, APP_UID, APP_UID, follow_symlinks=False)
+    except BaseException:  # a full disk, say: put everything back, then fail as before
+        if copying:  # the originals are all in `keep` by now, so these can only be the backup's
+            (data / "app.db").unlink(missing_ok=True)
+            if (data / "files").exists():
+                shutil.rmtree(data / "files")
+        for name in moved:
+            (keep / name).rename(data / name)
+        keep.rmdir()  # only removes an empty folder
+        raise
     return keep
 
 
