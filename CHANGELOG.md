@@ -4,6 +4,7 @@ Security fixes are listed here as well as in each release's notes, as [SECURITY.
 
 ## Unreleased
 
+- **Undoing an added role:** Undo now also deletes the role's resume and cover letter PDFs, as deleting the role does, so new backups don't include them.
 - **Security fix, re-scores from posting edits are rate limited:** saving a changed posting now counts toward the AI limit of 30 requests in 10 minutes. Past the limit the role is still saved but not re-scored, and the message says so.
 - **Gmail that can't be checked:** if a Gmail check fails, Inbox now says it couldn't check Gmail and that the app will try again. The note clears after the next check that works.
 - **Practice grading that fails:** if grading breaks, or is still running after 15 minutes, the question page now says so and asks you to submit your answer again, instead of showing **Grading…** for good.
