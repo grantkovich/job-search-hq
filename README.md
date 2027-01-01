@@ -1,6 +1,6 @@
 # Job Search HQ
 
-[![CI](https://github.com/grantkovich/job-search-hq/actions/workflows/ci.yml/badge.svg)](https://github.com/grantkovich/job-search-hq/actions/workflows/ci.yml) [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
 **Your own private AI job search assistant, for about $20 a month.** The AI, Claude or ChatGPT (your pick), reads your job alerts, scores each role against your real experience, interviews you to build your profile, drafts tailored resumes, cover letters and outreach messages, and coaches your interview answers. You approve everything that matters, and it never applies, sends or posts anything for you.
 
