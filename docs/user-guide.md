@@ -172,7 +172,7 @@ The **Inbox** page shows what came in from Gmail and what the app did with it. *
 - **Everything else waits for you to review**, with no change made. That includes scheduling and test sites anyone can sign up for (Calendly, HackerRank, Google Forms and the like). The Inbox says why, for example "Sender … isn't Acme or a hiring system naming it" or "(no matching role)".
 - **It never** marks you as hired, never reopens a role you closed ("not reopening it"), and never moves a role backwards, for example from interviewing back to applied ("this email would move it backwards").
 - **Every change has Undo.** Use **Dismiss** to clear something you've dealt with.
-- **If the AI can't read an email** (for example, this month's budget is used up), job alerts are still added, the email is left for the next check, and **Check Gmail now** tells you how many weren't read and why. Each check only looks at the last two days of mail, so if the problem lasts longer than that, read those emails in Gmail yourself.
+- **If the AI can't read an email** (for example, this month's budget is used up), job alerts are still added, the email is left for the next check, and **Check Gmail now** tells you how many weren't read and why. Checks reach back to the last one that read everything, up to 30 days, so if the problem lasts longer than that, read the older emails in Gmail yourself.
 
 **Companies to watch:** many companies list their jobs on Greenhouse, Lever or Ashby. Open the company's careers page, and if its address starts with `boards.greenhouse.io`, `jobs.lever.co` or `jobs.ashbyhq.com`, you can watch it:
 1. Enter the company name and paste that careers link.
@@ -217,7 +217,7 @@ Times use the time zone your copy was set up with.
 | "Access blocked: … has not completed the Google verification process" | Your Google account isn't on the server's list of test users yet. Ask the person who runs your server to add it (install.md, step 4, Part 3). |
 | "Gmail wasn't connected: the box to allow reading email was left unticked" | Choose **Connect Gmail** again, and tick the box on Google's screen. |
 | "Google didn't give lasting access" | Remove Job Search HQ at [myaccount.google.com/permissions](https://myaccount.google.com/permissions), then choose **Connect Gmail** again. |
-| "Gmail is disconnected" on Today | Normal about once a week: Google ends access to private apps every 7 days. Choose **Reconnect Gmail**. It takes a few seconds, and it picks up the emails that came in while it was off. |
+| "Gmail is disconnected" on Today | Normal about once a week: Google ends access to private apps every 7 days. Choose **Reconnect Gmail**. It takes a few seconds, and the next check picks up the emails that came in while it was off, up to 30 days back; read anything older in Gmail. Emails already handled aren't acted on or listed again; ones still waiting for review come back. |
 | Gmail stopped bringing in jobs | Look for **Reconnect Gmail** on Today, or open Setup and choose **Connect Gmail** again. |
 | No notifications | On Setup, choose **Send a test**. If nothing arrives, check that notifications for the site or app are allowed in the device's settings, then choose **Turn on notifications** again. |
 | "Connect Claude or ChatGPT in Settings first" or "Claude isn't connected yet" | The AI hasn't been set up for your copy. See [Settings](#12-settings-and-your-data). |

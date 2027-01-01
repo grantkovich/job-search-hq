@@ -1,10 +1,12 @@
 """Google's Workspace AI Tools Addendum (effective 2027-02-01): the decision on record, and the stored-mail rules."""
 import re
+import time
 from pathlib import Path
 
 import httpx
 import pytest
 
+from jobhq.crypto import token_hash
 from jobhq.intake import Gmail
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -61,6 +63,23 @@ def test_revoked_access_deletes_saved_mail_data(ctx, google):  # AC3
     assert ctx.db.one("SELECT COUNT(*) AS n FROM inbox_items")["n"] == 0
     assert ctx.settings.get("gmail_last_check") is None
     assert "Connect it again" in ctx.settings.get("gmail_status")
+
+
+def test_disconnect_keeps_only_fingerprints_of_handled_mail(client, ctx, google):  # HQ-240
+    now = time.time()
+    ctx.settings.set("gmail_refresh_token", "rt")
+    ctx.settings.set("gmail_complete_check", now)
+    rows = [("handledid01", now, "done"), ("expiredid02", now - 40 * 86400, "done"), ("reviewid003", now, "review")]
+    for message_id, received, status in rows:
+        ctx.db.run("INSERT INTO inbox_items (message_id, received, sender, subject, kind, outcome, status, created) "
+                   "VALUES (?, ?, 'zebra-sender@quokka.example', 'Zebra subject', 'employer', 'Zebra outcome', ?, 1)",
+                   (message_id, received, status))
+    assert client.post("/setup/gmail/disconnect").status_code < 400
+    stored = str(ctx.db.all("SELECT * FROM settings")).lower()
+    for private in ("zebra", "quokka", "handledid01", "expiredid02", "reviewid003"):
+        assert private not in stored
+    assert ctx.settings.get("gmail_handled") == {token_hash("handledid01"): now}
+    assert ctx.settings.get("gmail_complete_check") == now
 
 
 def test_install_guide_says_stay_on_standard(): # AC4

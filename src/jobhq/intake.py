@@ -34,7 +34,9 @@ Re-read: 2026-11-25 (card facts; the builder could not open Google's pages on 20
 Tier: keep every Google Cloud project on Standard (free, never bills). Never turn on Scaled:
   it bills from 2027-04-01 and bills MCP calls from the first request.
 Other addendum rules, checked against the code:
-- Stored mail data is deleted on disconnect or revoked access (forget_mail_data below).
+- Stored mail data is deleted on disconnect or revoked access (forget_mail_data below). What stays
+  is the time of the last complete check and, for each handled email, a one-way fingerprint of its
+  message id with its received time, dropped once older than any search reaches.
 - Derived data (embeddings, profiles, memory indexes): none is made from Gmail. inbox_items
   keeps only sender, subject and outcome, and is deleted with the rest.
 - No Gmail data is used to train a model or build evaluation sets.
@@ -45,6 +47,7 @@ import base64
 import html
 import ipaddress
 import logging
+import math
 import re
 import socket
 import time
@@ -55,12 +58,15 @@ from urllib.parse import urlsplit
 import httpx
 
 from .context import Ctx
+from .crypto import token_hash
 from .db import dumps
 from .roles import CLOSED, RoleError
 
 log = logging.getLogger("jobhq.intake")
 GMAIL = "https://gmail.googleapis.com/gmail/v1/users/me"
 TOKEN_URL = "https://oauth2.googleapis.com/token"  # noqa: S105
+DAY = 86400
+ROUTINE_DAYS, CATCH_UP_DAYS, MAX_DAYS = 2, 8, 30  # how far back a Gmail check searches
 ALERT_SENDERS = {
     "jobalerts-noreply@linkedin.com": "linkedin", "jobs-noreply@linkedin.com": "linkedin",
     "alert@indeed.com": "indeed", "noreply@indeed.com": "indeed", "donotreply@match.indeed.com": "indeed",
@@ -111,11 +117,42 @@ class GmailError(Exception):
 
 
 def forget_mail_data(ctx: Ctx) -> None:
-    """Google's addendum: saved mail data goes when Gmail is disconnected or access ends. Roles and the audit log stay."""
+    """Google's addendum: saved mail data goes when Gmail is disconnected or access ends. Roles and the audit log stay.
+
+    Kept, so a reconnect can catch up without acting twice: gmail_complete_check (a time) and gmail_handled
+    (a one-way fingerprint and received time for each handled email). Emails still in review are read again."""
+    handled = ctx.settings.get("gmail_handled", {})
+    for row in ctx.db.all("SELECT message_id, received FROM inbox_items WHERE status != 'review'"):
+        handled[token_hash(row["message_id"])] = row["received"]
+    _save_handled(ctx, handled)
+    last = ctx.settings.get("gmail_last_check")
+    if last and not ctx.settings.has("gmail_complete_check"):  # connected before this time was recorded
+        ctx.settings.set("gmail_complete_check", last)
     ctx.db.run("DELETE FROM inbox_items")
+    ctx.settings.delete("gmail_caught_up")
     ctx.settings.delete("gmail_last_check")
     ctx.settings.delete("gmail_check_failed")
     ctx.settings.delete("gmail_status")
+
+
+def _save_handled(ctx: Ctx, handled: dict[str, float]) -> None:
+    """Fingerprints older than any search can reach are dropped."""
+    oldest = time.time() - (MAX_DAYS + 1) * DAY  # a day's margin on Gmail's newer_than
+    kept = {fingerprint: received for fingerprint, received in handled.items() if received >= oldest}
+    if kept:
+        ctx.settings.set("gmail_handled", kept)
+    else:
+        ctx.settings.delete("gmail_handled")
+
+
+def _days_to_search(ctx: Ctx, now: float) -> int:
+    """Back to the last check that read everything, up to MAX_DAYS; at least CATCH_UP_DAYS until one has on this connection."""
+    since = ctx.settings.get("gmail_complete_check")
+    if since is None:  # fix the starting point now, so checks that keep failing reach further back each day
+        since = ctx.settings.get("gmail_last_check") or now - CATCH_UP_DAYS * DAY
+        ctx.settings.set("gmail_complete_check", since)
+    least = ROUTINE_DAYS if ctx.settings.get("gmail_caught_up") else CATCH_UP_DAYS
+    return min(MAX_DAYS, max(least, math.ceil((now - since) / DAY)))
 
 
 # ------------------------------------------------------------------ Gmail
@@ -160,9 +197,16 @@ class Gmail:
             raise GmailError(f"Gmail request failed ({response.status_code}).")
         return response.json()
 
-    def search(self, query: str, newer_than_days: int = 2, limit: int = 50) -> list[str]:
-        data = self._get("/messages", {"q": f"({query}) newer_than:{newer_than_days}d", "maxResults": limit})
-        return [m["id"] for m in data.get("messages", [])]
+    def search(self, query: str, newer_than_days: int = 2) -> list[str]:
+        """Every matching id, oldest first, so the newest news is applied last. Gmail lists newest first, a page at a time."""
+        params = {"q": f"({query}) newer_than:{newer_than_days}d", "maxResults": 100}
+        ids: list[str] = []
+        while True:
+            data = self._get("/messages", params)
+            ids += [m["id"] for m in data.get("messages", [])]
+            if not data.get("nextPageToken"):
+                return list(dict.fromkeys(ids))[::-1]  # new mail can shift an id onto the next page too
+            params = {**params, "pageToken": data["nextPageToken"]}
 
     def message(self, message_id: str) -> dict:
         if not re.fullmatch(r"[A-Za-z0-9_-]{6,64}", message_id):
@@ -345,10 +389,10 @@ def apply_email(ctx: Ctx, item: dict, info: dict) -> tuple[str, str, int | None,
     return "applied", f"{role['company']}: {info['summary']}"[:200], role["id"], audit_id
 
 
-async def check_inbox(ctx: Ctx, gmail: Gmail, days: int = 2) -> dict:
+async def check_inbox(ctx: Ctx, gmail: Gmail) -> dict:
     """Read new mail and act on it. A check that breaks is noted for the Inbox page and still raises, so the queue retries it."""
     try:
-        counts = await _read_inbox(ctx, gmail, days)
+        counts = await _read_inbox(ctx, gmail)
     except Exception:
         if gmail.connected():  # if Google just ended access, forget_mail_data ran and there is nothing left to report
             ctx.settings.set("gmail_check_failed", time.time())
@@ -357,15 +401,17 @@ async def check_inbox(ctx: Ctx, gmail: Gmail, days: int = 2) -> dict:
     return counts
 
 
-async def _read_inbox(ctx: Ctx, gmail: Gmail, days: int) -> dict:
+async def _read_inbox(ctx: Ctx, gmail: Gmail) -> dict:
     from .ai.runner import AIUnavailable
     from .ai.tasks import classify_email
 
     if not gmail.connected():
         return {"skipped": "gmail not connected"}
     counts = {"alerts": 0, "new_roles": 0, "applied": 0, "review": 0}
-    for message_id in gmail.search(SEARCH, newer_than_days=days):
-        if ctx.db.one("SELECT 1 FROM inbox_items WHERE message_id = ?", (message_id,)):
+    started = time.time()  # mail that arrives during the check is the next one's
+    handled = ctx.settings.get("gmail_handled", {})  # handled before a disconnect
+    for message_id in gmail.search(SEARCH, newer_than_days=_days_to_search(ctx, started)):
+        if token_hash(message_id) in handled or ctx.db.one("SELECT 1 FROM inbox_items WHERE message_id = ?", (message_id,)):
             continue
         msg = gmail.message(message_id)
         sender = parseaddr(msg["from"])[1].lower()
@@ -402,6 +448,10 @@ async def _read_inbox(ctx: Ctx, gmail: Gmail, days: int) -> dict:
                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (message_id) DO NOTHING",
                    (message_id, msg["received"], msg["from"][:200], msg["subject"][:300], kind, role_id, outcome, status, audit_id, time.time()))
     ctx.settings.set("gmail_last_check", time.time())
+    if "unread" not in counts and gmail.connected():  # not if Disconnect was pressed while this was running
+        ctx.settings.set("gmail_complete_check", started)
+        ctx.settings.set("gmail_caught_up", True)
+        _save_handled(ctx, ctx.settings.get("gmail_handled", {}))
     return counts
 
 
