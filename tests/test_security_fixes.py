@@ -196,6 +196,17 @@ def test_posting_changes_stop_queuing_scores_at_the_ai_limit_and_are_still_saved
     assert ctx.roles.get(roles[30])["posting"] == f"New posting {roles[30]}"
 
 
+def test_posting_change_over_the_limit_is_saved_and_says_it_was_not_rescored(client, ctx):
+    (rid,) = _ai_roles(ctx, 1)
+    for _ in range(30):
+        client.post(f"/roles/{rid}/score")
+    reply = client.post(f"/roles/{rid}", data={"posting": "New posting"})
+    assert reply.status_code == 204 and reply.headers["HX-Refresh"] == "true"
+    assert json.loads(reply.headers["HX-Trigger"]) == {
+        "jobhq:toast": "Saved, but not re-scored: you've reached the AI limit. Press Re-score or Score fit in a few minutes."}
+    assert ctx.roles.get(rid)["posting"] == "New posting"
+
+
 def test_other_ai_requests_use_up_the_posting_change_allowance(client, ctx):
     (rid,) = _ai_roles(ctx, 1)
     for n in range(30):
