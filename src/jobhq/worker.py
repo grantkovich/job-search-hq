@@ -1,7 +1,8 @@
 """Background work: a durable job queue in SQLite plus a small scheduler.
 
 Jobs survive restarts. A job that was running when the app stopped is retried once its
-lease runs out. Failed jobs retry with backoff up to max_attempts. Scheduled work
+lease runs out, until it has been claimed max_attempts times (twice when max_attempts
+is 1); then it is marked failed. Failed jobs retry with backoff up to max_attempts. Scheduled work
 (inbox check, morning digest, reminders) is enqueued with a dedupe key per time slot,
 so a restart never runs the same slot twice.
 """
@@ -39,6 +40,11 @@ class Queue:
     def claim(self) -> dict | None:
         now = time.time()
         with self.db.tx() as conn:
+            # An expired lease means the job never reported back, so failed() never saw it. At least 2: one retry after a restart.
+            conn.execute(
+                "UPDATE jobs SET status = 'failed', last_error = 'the job stopped without finishing', finished = ?, locked_until = NULL "
+                "WHERE status = 'running' AND locked_until < ? AND attempts >= MAX(max_attempts, 2)", (now, now),
+            )
             row = conn.execute(
                 "SELECT * FROM jobs WHERE (status = 'queued' AND run_at <= ?) OR (status = 'running' AND locked_until < ?) "
                 "ORDER BY run_at LIMIT 1", (now, now),

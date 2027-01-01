@@ -159,6 +159,38 @@ def test_dedupe_and_expired_leases(ctx):
     assert q.claim()["attempts"] == 2  # picked up again after a crash
 
 
+def expire_leases(ctx):
+    """What a stopped app leaves behind: a running job that never reported done or failed."""
+    ctx.db.run("UPDATE jobs SET locked_until = 0 WHERE status = 'running'")
+
+
+@pytest.mark.parametrize("max_attempts, claims", [(1, 2), (2, 2), (3, 3)])
+def test_job_that_keeps_crashing_is_failed(ctx, max_attempts, claims):
+    q = Queue(ctx.db)
+    jid = q.enqueue("x", max_attempts=max_attempts)
+    for attempt in range(1, claims + 1):
+        job = q.claim()
+        assert (job["id"], job["attempts"]) == (jid, attempt)
+        expire_leases(ctx)
+    assert q.claim() is None
+    row = q.get(jid)
+    assert row["status"] == "failed" and row["attempts"] == claims
+    assert row["finished"] and row["locked_until"] is None
+    assert "stopped without finishing" in row["last_error"]
+    assert q.claim() is None
+
+
+def test_used_up_job_does_not_hold_up_the_queue(ctx):
+    q = Queue(ctx.db)
+    dead = q.enqueue("x", run_at=1, max_attempts=1)
+    for _ in range(2):
+        q.claim()
+        expire_leases(ctx)
+    waiting = q.enqueue("x", run_at=2)
+    assert q.claim()["id"] == waiting
+    assert q.get(dead)["status"] == "failed"
+
+
 def test_worker_runs_handlers_and_records_failures(ctx):
     q = Queue(ctx.db)
     w = Worker(q, ET)
