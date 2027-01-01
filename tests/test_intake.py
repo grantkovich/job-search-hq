@@ -781,6 +781,45 @@ def test_email_still_in_review_comes_back_after_reconnect(client, ctx, google, r
     assert inbox_row(ctx, "e1aaaaaa")["status"] == "review"
 
 
+def search_by_age(ctx, google):
+    """Like Gmail, only list mail inside the search's newer_than."""
+    def handler(request):
+        if request.url.path.endswith("/users/me/messages"):
+            google.requests.append(request)
+            oldest = time.time() - int(re.search(r"newer_than:(\d+)d", request.url.params["q"]).group(1)) * DAY
+            return httpx.Response(200, json={"messages": [{"id": k} for k, m in google.messages.items()
+                                                          if int(m["internalDate"]) / 1000 >= oldest]})
+        return google.handler(request)
+    ctx.http = httpx.Client(transport=httpx.MockTransport(handler))
+
+
+@pytest.mark.parametrize("checked_first", [True, False], ids=["checked-then-disconnected", "disconnected-before-any-check"])
+def test_upgraded_copy_does_not_repeat_mail_handled_before_the_update(client, ctx, google, runner, checked_first):
+    connect(ctx)
+    ctx.settings.set("gmail_last_check", time.time() - 3600)  # all the old version stored: no inbox row for mail before a disconnect
+    rid = ctx.roles.create({"company": "Acme Health", "title": "Ops", "status": "interviewing"})
+    google.messages["e1aaaaaa"] = gmail_message("e1aaaaaa", FROM_ACME, "Interview", "Can we talk?", when=time.time() - 5 * DAY)
+    employer(runner, "interview_request")
+    before = snapshot(ctx, runner)
+    search_by_age(ctx, google)
+    if checked_first:
+        check(ctx)
+        assert snapshot(ctx, runner) == before
+    end_by_button(client, ctx, google)
+    connect(ctx)
+    search_by_age(ctx, google)
+    check(ctx)
+    assert snapshot(ctx, runner) == before and ctx.roles.get(rid)["status"] == "interviewing"
+    assert days_searched(google)[-1] == 2
+
+
+def test_upgraded_copy_still_reaches_back_to_its_last_check(ctx, google):
+    connect(ctx)
+    ctx.settings.set("gmail_last_check", time.time() - 5 * DAY)
+    check(ctx)
+    assert 5 <= days_searched(google)[-1] <= 6
+
+
 def test_user_guide_says_how_far_back_checks_reach():
     text = (Path(__file__).resolve().parents[1] / "docs" / "user-guide.md").read_text(encoding="utf-8")
     assert "last two days of mail" not in text

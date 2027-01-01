@@ -35,8 +35,9 @@ Tier: keep every Google Cloud project on Standard (free, never bills). Never tur
   it bills from 2027-04-01 and bills MCP calls from the first request.
 Other addendum rules, checked against the code:
 - Stored mail data is deleted on disconnect or revoked access (forget_mail_data below). What stays
-  is the time of the last complete check and, for each handled email, a one-way fingerprint of its
-  message id with its received time, dropped once older than any search reaches.
+  is the time of the last complete check (and, on a copy upgraded while connected, the time no search
+  goes behind) and, for each handled email, a one-way fingerprint of its message id with its received
+  time, dropped once older than any search reaches.
 - Derived data (embeddings, profiles, memory indexes): none is made from Gmail. inbox_items
   keeps only sender, subject and outcome, and is deleted with the rest.
 - No Gmail data is used to train a model or build evaluation sets.
@@ -121,13 +122,11 @@ def forget_mail_data(ctx: Ctx) -> None:
 
     Kept, so a reconnect can catch up without acting twice: gmail_complete_check (a time) and gmail_handled
     (a one-way fingerprint and received time for each handled email). Emails still in review are read again."""
+    _adopt_old_state(ctx)
     handled = ctx.settings.get("gmail_handled", {})
     for row in ctx.db.all("SELECT message_id, received FROM inbox_items WHERE status != 'review'"):
         handled[token_hash(row["message_id"])] = row["received"]
     _save_handled(ctx, handled)
-    last = ctx.settings.get("gmail_last_check")
-    if last and not ctx.settings.has("gmail_complete_check"):  # connected before this time was recorded
-        ctx.settings.set("gmail_complete_check", last)
     ctx.db.run("DELETE FROM inbox_items")
     ctx.settings.delete("gmail_caught_up")
     ctx.settings.delete("gmail_last_check")
@@ -145,14 +144,28 @@ def _save_handled(ctx: Ctx, handled: dict[str, float]) -> None:
         ctx.settings.delete("gmail_handled")
 
 
+def _adopt_old_state(ctx: Ctx) -> None:
+    """A copy connected before gmail_complete_check existed has only gmail_last_check. Mail before it may have been
+    handled with no row or fingerprint left (disconnect used to delete everything), so no search goes behind it."""
+    last = ctx.settings.get("gmail_last_check")
+    if last and not ctx.settings.has("gmail_complete_check"):
+        ctx.settings.set("gmail_complete_check", last)
+        ctx.settings.set("gmail_search_floor", last)
+
+
 def _days_to_search(ctx: Ctx, now: float) -> int:
     """Back to the last check that read everything, up to MAX_DAYS; at least CATCH_UP_DAYS until one has on this connection."""
+    _adopt_old_state(ctx)
     since = ctx.settings.get("gmail_complete_check")
     if since is None:  # fix the starting point now, so checks that keep failing reach further back each day
-        since = ctx.settings.get("gmail_last_check") or now - CATCH_UP_DAYS * DAY
+        since = now - CATCH_UP_DAYS * DAY
         ctx.settings.set("gmail_complete_check", since)
     least = ROUTINE_DAYS if ctx.settings.get("gmail_caught_up") else CATCH_UP_DAYS
-    return min(MAX_DAYS, max(least, math.ceil((now - since) / DAY)))
+    days = min(MAX_DAYS, max(least, math.ceil((now - since) / DAY)))
+    floor = ctx.settings.get("gmail_search_floor")
+    if floor is not None:
+        days = min(days, max(ROUTINE_DAYS, math.ceil((now - floor) / DAY)))
+    return days
 
 
 # ------------------------------------------------------------------ Gmail
