@@ -6,6 +6,7 @@ from pathlib import Path
 
 import httpx
 
+from . import __version__
 from .ai.claude_code import ClaudeCode
 from .ai.codex import CodexClient, CodexRunner
 from .ai.runner import DEFAULT_MODEL, ChoiceRunner, ClaudeRunner, Runner
@@ -81,7 +82,7 @@ def build(config: Config, runner: Runner | None = None, http: httpx.Client | Non
     settings = Settings(db, box)
     audit = Audit(db)
     spend = Spend(db, settings, config.tz)
-    http = http or httpx.Client(timeout=20, follow_redirects=False, headers={"User-Agent": "JobSearchHQ/0.1 (+self-hosted)"})
+    http = http or httpx.Client(timeout=20, follow_redirects=False, headers={"User-Agent": f"JobSearchHQ/{__version__} (+self-hosted)"})
     push = Push(db, settings, box, config.owner_email, config.base_url, sender=push_sender)
     profile = Profile(db)
     ctx = Ctx(
