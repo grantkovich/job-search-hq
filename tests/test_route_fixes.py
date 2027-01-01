@@ -15,6 +15,7 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
+from jobhq.ai.toolbox import Toolbox
 from jobhq.auth import cookie_name
 from tests.conftest import BASE
 
@@ -275,6 +276,55 @@ def test_role_delete_cleans_up_children(c, ctx):
     assert not ctx.db.all("SELECT 1 FROM documents WHERE role_id = ?", (rid,))
     assert not (ctx.config.files_dir / name).exists()
     assert ctx.db.one("SELECT role_id FROM reminders WHERE text = 'ping'")["role_id"] is None
+
+
+def _attach_pdf(ctx, rid, letter, kind="resume"):
+    """Give a role a document with a PDF on disk; returns the PDF's path."""
+    path = ctx.config.files_dir / f"doc-{letter * 24}.pdf"
+    path.write_bytes(b"%PDF")
+    ctx.db.run("INSERT INTO documents (role_id, kind, content, pdf_file, created, updated) VALUES (?, ?, '{}', ?, 1, 1)",
+               (rid, kind, path.name))
+    return path
+
+
+def _add_as_chat(ctx):
+    """Add a role the way Chat does; returns its id and the audit id behind the Undo button."""
+    box = Toolbox(ctx)
+    box.add_role({"company": "Acme", "title": "Ops"})
+    return ctx.roles.all()[0]["id"], box.actions[-1]["audit_id"]
+
+
+def test_undo_of_chat_add_removes_role_document_and_pdf(c, ctx):
+    rid, audit_id = _add_as_chat(ctx)
+    pdf = _attach_pdf(ctx, rid, "a")
+    r = c.post(f"/undo/{audit_id}")
+    assert r.status_code == 200 and not err(r), err(r)
+    assert ctx.roles.get(rid) is None
+    assert not ctx.db.all("SELECT 1 FROM documents WHERE role_id = ?", (rid,))
+    assert not pdf.exists()
+
+
+def test_undo_of_add_removes_only_that_roles_pdfs(c, ctx):
+    other = ctx.roles.create({"company": "Other", "title": "Ops"})
+    kept = _attach_pdf(ctx, other, "c")
+    rid, audit_id = _add_as_chat(ctx)
+    resume = _attach_pdf(ctx, rid, "a")
+    letter = _attach_pdf(ctx, rid, "b", "cover_letter")
+    assert c.post(f"/undo/{audit_id}").status_code == 200
+    assert not resume.exists() and not letter.exists()
+    assert kept.exists()
+    assert [d["role_id"] for d in ctx.db.all("SELECT role_id FROM documents")] == [other]
+
+
+def test_undo_that_keeps_the_role_keeps_its_pdfs(c, ctx):
+    rid = ctx.roles.create({"company": "Acme", "title": "Ops"})
+    pdf = _attach_pdf(ctx, rid, "a")
+    edit = ctx.roles.update(rid, {"status": "applied"})
+    event = ctx.roles.add_event(rid, "note", "2026-11-03", "hello")
+    for audit_id, refusal in ((edit, None), (event, None), (event, "Nothing to undo there.")):
+        assert err(c.post(f"/undo/{audit_id}")) == refusal
+        assert pdf.exists()
+        assert ctx.db.value("SELECT pdf_file FROM documents WHERE role_id = ?", (rid,)) == pdf.name
 
 
 def test_role_delete_unknown_404(c, ctx):
