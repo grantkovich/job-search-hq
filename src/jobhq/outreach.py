@@ -195,10 +195,19 @@ class Outreach:
     def set_status(self, contact_id: int, status: str) -> None:
         if status not in STATUSES:
             raise OutreachError("Unknown status.")
-        contact = self.get(contact_id)
-        if not contact:
-            raise OutreachError("That contact doesn't exist.")
-        self.db.run("UPDATE contacts SET status = ?, updated = ? WHERE id = ?", (status, time.time(), contact_id))
-        if status == "replied" and contact["role_id"]:
-            today = datetime.now(self.ctx.config.tz).date().isoformat()
-            self.ctx.roles.add_event(contact["role_id"], "note", today, f"{contact['name']} replied")
+        # One write transaction, as in mark_sent: a second "they replied" tap waits and then sees 'replied'.
+        with self.db.tx() as conn:
+            contact = self.get(contact_id)
+            if not contact:
+                raise OutreachError("That contact doesn't exist.")
+            if status == "replied" and contact["status"] == "replied":
+                return
+            conn.execute("UPDATE contacts SET status = ?, updated = ? WHERE id = ?", (status, time.time(), contact_id))
+            if status == "replied" and contact["role_id"]:
+                today = datetime.now(self.ctx.config.tz).date().isoformat()
+                try:
+                    self.ctx.roles.add_event(contact["role_id"], "note", today, f"{contact['name']} replied")
+                except RoleError:
+                    # The role is gone: keep the reply. Ids only, no personal text.
+                    log.warning("Contact %s marked replied but its role %s no longer exists; no timeline event written",
+                                contact_id, contact["role_id"])

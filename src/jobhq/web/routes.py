@@ -622,10 +622,13 @@ def chat_message(request: Request, message_id: int):
 
 @router.post("/undo/{audit_id}", dependencies=signed_in)
 def undo(request: Request, audit_id: int):
+    ctx = ctx_of(request)
     try:
-        summary = ctx_of(request).roles.undo(audit_id)
+        summary, files = ctx.roles.undo(audit_id)
     except RoleError as exc:
         return error(str(exc))
+    for name in files:
+        documents._remove(ctx, name)
     return toast(f"Undone: {summary}", html='<span class="muted">Undone</span>')
 
 

@@ -222,6 +222,11 @@ class Roles:
             label = summary or f"Updated {row['title']} at {row['company']}: " + ", ".join(changed)
             return self.audit.log(conn, actor, "update", "role", role_id, {k: before[k] for k in changed}, changed, label)
 
+    @staticmethod
+    def _pdf_files(conn, role_id: int) -> list[str]:
+        """PDF names of a role's documents. Read them before deleting the role, which takes the rows with it."""
+        return [d["pdf_file"] for d in conn.execute("SELECT pdf_file FROM documents WHERE role_id = ?", (role_id,)) if d["pdf_file"]]
+
     def delete(self, role_id: int, actor: str = "user") -> tuple[int, list[str]]:
         """Remove a role. Its timeline and documents go with it (foreign keys); contacts, reminders and inbox items
         keep their rows with the role link cleared. Returns the audit id and the PDF names the caller should remove."""
@@ -229,7 +234,7 @@ class Roles:
             row = conn.execute("SELECT * FROM roles WHERE id = ?", (role_id,)).fetchone()
             if not row:
                 raise RoleError("That role doesn't exist.")
-            files = [d["pdf_file"] for d in conn.execute("SELECT pdf_file FROM documents WHERE role_id = ?", (role_id,)) if d["pdf_file"]]
+            files = self._pdf_files(conn, role_id)
             conn.execute("DELETE FROM roles WHERE id = ?", (role_id,))
             before = {k: row[k] for k in ("company", "title", "status")}
             audit_id = self.audit.log(conn, actor, "delete", "role", role_id, before, None, f"Deleted {row['title']} at {row['company']}")
@@ -252,8 +257,10 @@ class Roles:
     def events(self, role_id: int) -> list[dict]:
         return self.db.all("SELECT * FROM role_events WHERE role_id = ? ORDER BY on_date DESC, id DESC", (role_id,))
 
-    def undo(self, audit_id: int, actor: str = "user") -> str:
-        """Reverse one logged change. Refuses if the record changed again since."""
+    def undo(self, audit_id: int, actor: str = "user") -> tuple[str, list[str]]:
+        """Reverse one logged change. Refuses if the record changed again since. Returns its summary and the PDF names
+        the caller should remove."""
+        files: list[str] = []
         with self.db.tx() as conn:
             entry = conn.execute("SELECT * FROM audit WHERE id = ?", (audit_id,)).fetchone()
             if not entry or entry["undone"]:
@@ -270,6 +277,7 @@ class Roles:
                 conn.execute(f"UPDATE roles SET {sets}, updated = ? WHERE id = ?",  # nosec B608 - EDITABLE keys only
                              (*before.values(), time.time(), entry["entity_id"]))
             elif entry["entity"] == "role" and entry["action"] == "create":
+                files = self._pdf_files(conn, entry["entity_id"])
                 conn.execute("DELETE FROM roles WHERE id = ?", (entry["entity_id"],))
             elif entry["entity"] == "role_event" and entry["action"] == "create":
                 conn.execute("DELETE FROM role_events WHERE id = ?", (entry["entity_id"],))
@@ -277,7 +285,7 @@ class Roles:
                 raise RoleError("That change can't be undone.")
             conn.execute("UPDATE audit SET undone = 1 WHERE id = ?", (audit_id,))
             self.audit.log(conn, actor, "undo", entry["entity"], entry["entity_id"], after, before, f"Undid: {entry['summary']}")
-        return entry["summary"]
+        return entry["summary"], files
 
     def board(self, today: date | None = None) -> dict[str, list[dict]]:
         today = today or date.today()

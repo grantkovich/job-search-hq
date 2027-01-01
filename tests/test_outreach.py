@@ -216,3 +216,72 @@ def test_a_second_message_to_the_same_person_is_a_new_send(ctx, role):
     out.mark_sent(second)
     assert len(_followups(ctx, role)) == 2 and _reminder_count(ctx) == 2
     assert out.get(cid)["last_contacted"] == datetime.now(ctx.config.tz).date().isoformat()
+
+
+def _replies(ctx, role):
+    return [e for e in ctx.roles.events(role) if e["text"] == "Dana replied"]
+
+
+def test_marking_replied_again_logs_it_once(ctx, role):
+    out = Outreach(ctx)
+    cid = out.add(role, {"name": "Dana", "relation": "cold"})
+    out.set_status(cid, "replied")
+    out.set_status(cid, "replied")
+    assert len(_replies(ctx, role)) == 1 and out.get(cid)["status"] == "replied"
+
+
+def test_tapping_they_replied_on_a_stale_page_logs_it_once(client, ctx, role):
+    cid = Outreach(ctx).add(role, {"name": "Dana", "relation": "cold"})
+    for _ in range(2):
+        assert client.post(f"/contacts/{cid}/status/replied").status_code == 204
+    assert len(_replies(ctx, role)) == 1 and Outreach(ctx).get(cid)["status"] == "replied"
+
+
+def test_two_reply_taps_at_once_log_one_reply(ctx, role):
+    out = Outreach(ctx)
+    errors = []
+    for n in range(1, 11):
+        cid = out.add(role, {"name": "Dana", "relation": "cold"})
+        barrier = threading.Barrier(2)
+
+        def tap(barrier=barrier, cid=cid):
+            try:
+                barrier.wait(timeout=10)
+                out.set_status(cid, "replied")
+            except Exception as exc:  # a thread's error would otherwise be lost
+                errors.append(exc)
+            finally:
+                ctx.db.close()  # this thread's own connection
+
+        threads = [threading.Thread(target=tap) for _ in range(2)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+        assert errors == [] and len(_replies(ctx, role)) == n
+
+
+def test_a_reply_to_a_later_message_is_logged_too(ctx, role):
+    out = Outreach(ctx)
+    cid, (first, second) = _person_with_messages(ctx, role, 2)
+    out.mark_sent(first)
+    out.set_status(cid, "replied")
+    out.mark_sent(second)
+    out.set_status(cid, "replied")
+    assert len(_replies(ctx, role)) == 2 and out.get(cid)["status"] == "replied"
+
+
+def test_marking_replied_survives_a_missing_role(ctx, role, caplog):
+    out = Outreach(ctx)
+    cid = out.add(role, {"name": "Dana Ruiz", "relation": "cold"})
+    conn = ctx.db._conn()
+    conn.execute("PRAGMA foreign_keys = OFF")
+    conn.execute("UPDATE contacts SET role_id = 999999 WHERE id = ?", (cid,))
+    conn.execute("PRAGMA foreign_keys = ON")
+    with caplog.at_level(logging.WARNING, logger="jobhq.outreach"):
+        out.set_status(cid, "replied")
+    assert out.get(cid)["status"] == "replied"
+    records = [r for r in caplog.records if r.name == "jobhq.outreach" and r.levelno == logging.WARNING]
+    assert len(records) == 1
+    text = records[0].getMessage()
+    assert "999999" in text and str(cid) in text and "Dana" not in text
