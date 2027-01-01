@@ -1,7 +1,9 @@
 import asyncio
 import logging
 import re
+import time
 from html import unescape
+from pathlib import Path
 
 import httpx
 import pytest
@@ -590,3 +592,237 @@ def test_watch_delete_endpoint_removes_the_company(client, ctx):
 def test_fetch_refuses_private_or_odd_addresses(ctx, url):
     with pytest.raises(FetchError):
         fetch_posting(ctx, url)
+
+
+# ------------------------------------------------------- catching up after a gap (HQ-240)
+
+DAY = 86400
+NEWS = "LinkedIn <jobalerts-noreply@linkedin.com>"
+
+
+def days_searched(google):
+    """The newer_than part of each Gmail search so far."""
+    return [int(re.search(r"newer_than:(\d+)d", r.url.params["q"]).group(1)) for r in google.requests if "q" in r.url.params]
+
+
+def check(ctx):
+    return asyncio.run(check_inbox(ctx, Gmail(ctx)))
+
+
+def last_complete(ctx, days_ago):
+    ctx.settings.set("gmail_complete_check", time.time() - days_ago * DAY)
+
+
+def end_by_google(client, ctx, google):
+    break_google(ctx, google, "/token", 400)
+    with pytest.raises(Exception, match="revoked"):
+        check(ctx)
+    mend_google(ctx, google)
+
+
+def end_by_button(client, ctx, google):
+    assert client.post("/setup/gmail/disconnect").status_code < 400
+
+
+ENDINGS = pytest.mark.parametrize("end", [end_by_google, end_by_button], ids=["google-ended", "disconnect-button"])
+
+
+def fail_a_check(ctx, google):
+    break_google(ctx, google, "/users/me/messages", 500)
+    with pytest.raises(Exception, match="500"):
+        check(ctx)
+    mend_google(ctx, google)
+
+
+@ENDINGS
+@pytest.mark.parametrize("age, low, high", [(0, 8, 8), (20, 20, 21), (45, 30, 30)])
+def test_first_check_after_reconnect_searches_back(client, ctx, google, end, age, low, high):
+    connect(ctx)
+    check(ctx)
+    last_complete(ctx, age)
+    end(client, ctx, google)
+    connect(ctx)
+    fail_a_check(ctx, google)
+    check(ctx)  # the failed one above didn't use up the catch-up
+    assert low <= days_searched(google)[-1] <= high
+    check(ctx)
+    assert days_searched(google)[-1] == 2
+
+
+@ENDINGS
+def test_reconnect_reach_survives_an_unread_email(client, ctx, google, runner, end):
+    connect(ctx)
+    check(ctx)
+    end(client, ctx, google)
+    connect(ctx)
+    google.messages["e1aaaaaa"] = gmail_message("e1aaaaaa", FROM_ACME, "Interview", "Can we talk?")
+    runner.script["email"] = unavailable
+    check(ctx)
+    check(ctx)
+    assert days_searched(google)[-1] >= 8
+
+
+def test_checks_reach_back_to_the_last_complete_one_after_failures(ctx, google):
+    connect(ctx)
+    check(ctx)
+    check(ctx)
+    assert days_searched(google)[-1] == 2
+    last_complete(ctx, 5)
+    fail_a_check(ctx, google)
+    check(ctx)
+    assert 5 <= days_searched(google)[-1] <= 6
+    check(ctx)
+    assert days_searched(google)[-1] == 2
+
+
+def test_an_unread_email_stays_in_reach(ctx, google, runner, monkeypatch):
+    connect(ctx)
+    check(ctx)
+    google.messages["e1aaaaaa"] = gmail_message("e1aaaaaa", FROM_ACME, "Interview", "Can we talk?")
+    runner.script["email"] = unavailable
+    check(ctx)
+    later = time.time() + 4 * DAY
+    monkeypatch.setattr(time, "time", lambda: later)
+    check(ctx)
+    assert days_searched(google)[-1] >= 4
+
+
+def test_a_new_connection_that_keeps_failing_reaches_further_back(ctx, google, monkeypatch):
+    connect(ctx)
+    fail_a_check(ctx, google)
+    later = time.time() + 4 * DAY
+    monkeypatch.setattr(time, "time", lambda: later)
+    check(ctx)
+    assert days_searched(google)[-1] >= 12
+
+
+def list_in_pages(ctx, google, size=50):
+    """Gmail lists the newest first, a page at a time."""
+    def handler(request):
+        if request.url.path.endswith("/users/me/messages"):
+            ids = sorted(google.messages, key=lambda k: int(google.messages[k]["internalDate"]), reverse=True)
+            start = int(request.url.params.get("pageToken", "0"))
+            page = {"messages": [{"id": k} for k in ids[start:start + size]]}
+            if start + size < len(ids):
+                page["nextPageToken"] = str(start + size)
+            return httpx.Response(200, json=page)
+        return google.handler(request)
+    ctx.http = httpx.Client(transport=httpx.MockTransport(handler))
+
+
+def test_a_check_reads_every_page(ctx, google):
+    connect(ctx)
+    for i in range(60):
+        google.messages[f"n{i:07d}"] = gmail_message(f"n{i:07d}", NEWS, "New jobs", "nothing listed")
+    list_in_pages(ctx, google)
+    check(ctx)
+    assert ctx.db.value("SELECT COUNT(*) FROM inbox_items") == 60
+
+
+def test_a_check_handles_the_oldest_email_first(ctx, google, runner):
+    connect(ctx)
+    rid = ctx.roles.create({"company": "Acme Health", "title": "Ops", "status": "applied"})
+    now = time.time()
+    google.messages["old00000"] = gmail_message("old00000", FROM_ACME, "Interview", "Can we talk?", when=now - 5 * DAY)
+    google.messages["new00000"] = gmail_message("new00000", FROM_ACME, "Your application", "Unfortunately...", when=now - DAY)
+
+    def by_body(system, prompt, *_):
+        kind = "rejection" if "Unfortunately" in prompt else "interview_request"
+        return Result(ok=True, data={"kind": kind, "company": "Acme Health", "role_title": "", "event_date": "", "summary": kind})
+    runner.script["email"] = by_body
+    list_in_pages(ctx, google, size=1)
+    assert check(ctx)["applied"] == 2
+    assert ctx.roles.get(rid)["status"] == "rejected"
+
+
+def snapshot(ctx, runner):
+    return (ctx.db.all("SELECT * FROM roles ORDER BY id"), ctx.db.value("SELECT COUNT(*) FROM role_events"), email_calls(runner))
+
+
+def test_handled_emails_are_not_applied_again_after_reconnect(client, ctx, google, runner):
+    connect(ctx)
+    ctx.roles.create({"company": "Acme Health", "title": "Ops", "status": "applied"})
+    ctx.roles.create({"company": "Initech", "title": "Ops", "status": "applied"})
+    google.messages["e1aaaaaa"] = gmail_message("e1aaaaaa", FROM_ACME, "Interview", "Can we talk?")
+    employer(runner, "interview_request")
+    check(ctx)
+    google.messages["e2aaaaaa"] = gmail_message("e2aaaaaa", FROM_INITECH, "Your application", "Unfortunately...")
+    employer(runner, "rejection", company="Initech")
+    check(ctx)
+    assert client.post(f"/intake/{inbox_row(ctx, 'e2aaaaaa')['id']}/undo").status_code == 204
+    before = snapshot(ctx, runner)
+    for end in (end_by_button, end_by_google):
+        end(client, ctx, google)
+        connect(ctx)
+        check(ctx)
+        assert snapshot(ctx, runner) == before
+
+
+def test_handled_alert_does_not_bring_back_a_deleted_role(client, ctx, google):
+    connect(ctx)
+    google.messages["a1aaaaaa"] = gmail_message("a1aaaaaa", NEWS, "New jobs", LINKEDIN_ALERT)
+    check(ctx)
+    ctx.roles.delete(ctx.roles.find_ref("linkedin:4012345678")["id"])
+    for _ in range(2):
+        end_by_button(client, ctx, google)
+        connect(ctx)
+        assert check(ctx)["new_roles"] == 0
+    assert [r["company"] for r in ctx.roles.all()] == ["Globex"]
+
+
+def test_email_still_in_review_comes_back_after_reconnect(client, ctx, google, runner):
+    connect(ctx)
+    employer(runner, "offer")  # no matching role, so it waits for review
+    google.messages["e1aaaaaa"] = gmail_message("e1aaaaaa", FROM_ACME, "Offer", "Congrats")
+    check(ctx)
+    end_by_button(client, ctx, google)
+    connect(ctx)
+    check(ctx)
+    assert inbox_row(ctx, "e1aaaaaa")["status"] == "review"
+
+
+def search_by_age(ctx, google):
+    """Like Gmail, only list mail inside the search's newer_than."""
+    def handler(request):
+        if request.url.path.endswith("/users/me/messages"):
+            google.requests.append(request)
+            oldest = time.time() - int(re.search(r"newer_than:(\d+)d", request.url.params["q"]).group(1)) * DAY
+            return httpx.Response(200, json={"messages": [{"id": k} for k, m in google.messages.items()
+                                                          if int(m["internalDate"]) / 1000 >= oldest]})
+        return google.handler(request)
+    ctx.http = httpx.Client(transport=httpx.MockTransport(handler))
+
+
+@pytest.mark.parametrize("checked_first", [True, False], ids=["checked-then-disconnected", "disconnected-before-any-check"])
+def test_upgraded_copy_does_not_repeat_mail_handled_before_the_update(client, ctx, google, runner, checked_first):
+    connect(ctx)
+    ctx.settings.set("gmail_last_check", time.time() - 3600)  # all the old version stored: no inbox row for mail before a disconnect
+    rid = ctx.roles.create({"company": "Acme Health", "title": "Ops", "status": "interviewing"})
+    google.messages["e1aaaaaa"] = gmail_message("e1aaaaaa", FROM_ACME, "Interview", "Can we talk?", when=time.time() - 5 * DAY)
+    employer(runner, "interview_request")
+    before = snapshot(ctx, runner)
+    search_by_age(ctx, google)
+    if checked_first:
+        check(ctx)
+        assert snapshot(ctx, runner) == before
+    end_by_button(client, ctx, google)
+    connect(ctx)
+    search_by_age(ctx, google)
+    check(ctx)
+    assert snapshot(ctx, runner) == before and ctx.roles.get(rid)["status"] == "interviewing"
+    assert days_searched(google)[-1] == 2
+
+
+def test_upgraded_copy_still_reaches_back_to_its_last_check(ctx, google):
+    connect(ctx)
+    ctx.settings.set("gmail_last_check", time.time() - 5 * DAY)
+    check(ctx)
+    assert 5 <= days_searched(google)[-1] <= 6
+
+
+def test_user_guide_says_how_far_back_checks_reach():
+    text = (Path(__file__).resolve().parents[1] / "docs" / "user-guide.md").read_text(encoding="utf-8")
+    assert "last two days of mail" not in text
+    for start in ("- **If the AI can't read an email**", '| "Gmail is disconnected"'):
+        [line] = [ln for ln in text.splitlines() if ln.startswith(start)]
+        assert "30 days" in line
