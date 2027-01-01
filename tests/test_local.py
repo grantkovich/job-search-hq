@@ -1,5 +1,6 @@
 """Job Search HQ on your own computer (docs/local.md): the app's local mode, the restore helper, the compose
 file, and scripts/local.sh's setup against a stand-in for Docker. CI runs the real thing in Docker too."""
+import errno
 import json
 import os
 import shutil
@@ -100,6 +101,74 @@ def test_restore_swaps_in_the_backup_and_keeps_what_it_replaced(tmp_path):
     assert (data / "app.db").read_text() == "backed up" and (data / "files" / "resume.pdf").read_text() == "pdf"
     assert not (data / "app.db-wal").exists() and (data / "work").is_dir()  # the Claude sign-in in work/ stays
     assert (kept / "app.db").read_text() == "current" and (kept / "app.db-wal").exists()
+
+
+def _tree(folder: Path) -> dict:
+    return {p.relative_to(folder).as_posix(): p.read_bytes() if p.is_file() else None for p in folder.rglob("*")}
+
+
+def _old_data_and_backup(tmp_path):
+    data, backup = tmp_path / "data", tmp_path / "backup"
+    (data / "files").mkdir(parents=True)
+    (data / "work").mkdir()
+    for name in ("app.db", "app.db-wal", "app.db-shm", "files/old.pdf"):
+        (data / name).write_text(f"current {name}")
+    (backup / "files").mkdir(parents=True)
+    (backup / "app.db").write_text("backed up")
+    (backup / "files" / "resume.pdf").write_text("pdf")
+    return data, backup
+
+
+def _disk_full():
+    raise OSError(errno.ENOSPC, "No space left on device")
+
+
+def _assert_restore_fails_and_changes_nothing(restore, data, backup):
+    before = _tree(data)
+    with pytest.raises(OSError) as failed:
+        restore.restore(data, backup)
+    assert failed.value.errno == errno.ENOSPC
+    assert _tree(data) == before  # the originals are back, with no partial copy and no replaced-* folder
+
+
+def test_restore_puts_the_old_data_back_when_copying_documents_fails(tmp_path, monkeypatch):
+    restore = _restore_module()
+    data, backup = _old_data_and_backup(tmp_path)
+
+    def partial(source, target, *args, **kwargs):
+        assert (data / "app.db").read_text() == "backed up"
+        target.mkdir()
+        (target / "resume.pdf").write_text("p")
+        _disk_full()
+
+    monkeypatch.setattr(restore.shutil, "copytree", partial)
+    _assert_restore_fails_and_changes_nothing(restore, data, backup)
+
+
+def test_restore_puts_the_old_data_back_when_copying_the_database_fails(tmp_path, monkeypatch):
+    restore = _restore_module()
+    data, backup = _old_data_and_backup(tmp_path)
+
+    def partial(source, target, *args, **kwargs):
+        target.write_text("back")
+        _disk_full()
+
+    monkeypatch.setattr(restore.shutil, "copyfile", partial)
+    _assert_restore_fails_and_changes_nothing(restore, data, backup)
+
+
+def test_restore_keeps_the_originals_and_raises_when_setting_them_aside_fails(tmp_path, monkeypatch):
+    restore = _restore_module()
+    data, backup = _old_data_and_backup(tmp_path)
+    rename = Path.rename
+
+    def fail_on_the_third(path, target):
+        if path == data / "app.db-shm":
+            _disk_full()
+        return rename(path, target)
+
+    monkeypatch.setattr(Path, "rename", fail_on_the_third)
+    _assert_restore_fails_and_changes_nothing(restore, data, backup)
 
 
 def test_restore_refuses_a_folder_that_isnt_a_backup(tmp_path):

@@ -4,6 +4,7 @@ Security fixes are listed here as well as in each release's notes, as [SECURITY.
 
 ## Unreleased
 
+- **Restores that fail partway:** on your own computer, if `restore` can't finish copying a backup (a full disk, say), it now puts your old data back.
 - **Jobs that keep crashing the app:** a background job that stops the app before it can finish is no longer restarted every 15 minutes without end. It gets at least one retry, then is marked failed once its attempts are used up.
 - **Undoing an added role:** Undo now also deletes the role's resume and cover letter PDFs, as deleting the role does, so new backups don't include them.
 - **Security fix, re-scores from posting edits are rate limited:** saving a changed posting now counts toward the AI limit of 30 requests in 10 minutes. Past the limit the role is still saved but not re-scored, and the message says so.
