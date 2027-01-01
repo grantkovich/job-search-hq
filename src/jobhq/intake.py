@@ -68,6 +68,9 @@ GMAIL = "https://gmail.googleapis.com/gmail/v1/users/me"
 TOKEN_URL = "https://oauth2.googleapis.com/token"  # noqa: S105
 DAY = 86400
 ROUTINE_DAYS, CATCH_UP_DAYS, MAX_DAYS = 2, 8, 30  # how far back a Gmail check searches
+# shortcut: a search with more matches than this (100 a page) fails until enough of them age out of it;
+# when a real mailbox gets there, keep a page cursor and read the rest in later checks.
+MAX_SEARCH_PAGES = 50
 ALERT_SENDERS = {
     "jobalerts-noreply@linkedin.com": "linkedin", "jobs-noreply@linkedin.com": "linkedin",
     "alert@indeed.com": "indeed", "noreply@indeed.com": "indeed", "donotreply@match.indeed.com": "indeed",
@@ -214,12 +217,14 @@ class Gmail:
         """Every matching id, oldest first, so the newest news is applied last. Gmail lists newest first, a page at a time."""
         params = {"q": f"({query}) newer_than:{newer_than_days}d", "maxResults": 100}
         ids: list[str] = []
-        while True:
+        for _ in range(MAX_SEARCH_PAGES):
             data = self._get("/messages", params)
             ids += [m["id"] for m in data.get("messages", [])]
             if not data.get("nextPageToken"):
                 return list(dict.fromkeys(ids))[::-1]  # new mail can shift an id onto the next page too
             params = {**params, "pageToken": data["nextPageToken"]}
+        # Part of the list would skip the oldest mail for good, so the whole check fails instead.
+        raise GmailError(f"Gmail search has more than {MAX_SEARCH_PAGES} pages of results.")
 
     def message(self, message_id: str) -> dict:
         if not re.fullmatch(r"[A-Za-z0-9_-]{6,64}", message_id):
