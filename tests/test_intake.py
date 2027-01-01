@@ -8,8 +8,9 @@ from pathlib import Path
 import httpx
 import pytest
 
+from jobhq import intake
 from jobhq.ai.runner import AIUnavailable, Result
-from jobhq.intake import FetchError, Gmail, apply_email, board_jobs, check_boards, check_inbox, fetch_posting, parse_alert, sender_matches
+from jobhq.intake import FetchError, Gmail, GmailError, apply_email, board_jobs, check_boards, check_inbox, fetch_posting, parse_alert, sender_matches
 from jobhq.roles import RoleError
 
 from .conftest import drain, gmail_message
@@ -717,6 +718,70 @@ def test_a_check_reads_every_page(ctx, google):
     list_in_pages(ctx, google)
     check(ctx)
     assert ctx.db.value("SELECT COUNT(*) FROM inbox_items") == 60
+
+
+def test_a_check_reads_page_two_when_page_one_was_already_handled(ctx, google):
+    connect(ctx)
+    now = time.time()
+    for i in range(50):
+        google.messages[f"n{i:07d}"] = gmail_message(f"n{i:07d}", NEWS, "New jobs", "nothing listed", when=now - i)
+    list_in_pages(ctx, google)
+    assert check(ctx)["alerts"] == 50
+    older = [f"o{i:07d}" for i in range(3)]
+    for mid in older:
+        google.messages[mid] = gmail_message(mid, NEWS, "New jobs", "nothing listed", when=now - DAY)
+    google.requests.clear()
+    assert check(ctx)["alerts"] == len(older)
+    assert all(inbox_row(ctx, mid) for mid in older)
+    fetched = [r.url.path.rsplit("/", 1)[1] for r in google.requests if "/messages/" in r.url.path]
+    assert sorted(fetched) == older
+
+
+def offer_pages(ctx, google, last=None):
+    """A Gmail that offers another page on every list request, until request number `last`. Returns the list requests."""
+    listed = []
+
+    def handler(request):
+        if not request.url.path.endswith("/users/me/messages"):
+            return google.handler(request)
+        listed.append(request)
+        assert len(listed) <= 60, "the search has no page limit"  # stops a runaway loop from hanging the tests
+        page = {"messages": [{"id": k} for k in google.messages]}
+        if len(listed) != last:
+            page["nextPageToken"] = str(len(listed))
+        return httpx.Response(200, json=page)
+    ctx.http = httpx.Client(transport=httpx.MockTransport(handler))
+    return listed
+
+
+def test_a_search_stops_at_the_page_limit(ctx, google):
+    connect(ctx)
+    listed = offer_pages(ctx, google)
+    with pytest.raises(GmailError):
+        Gmail(ctx).search("from:x")
+    assert len(listed) == intake.MAX_SEARCH_PAGES == 50
+
+
+def test_a_search_that_ends_on_the_last_allowed_page_succeeds(ctx, google):
+    connect(ctx)
+    google.messages["m7aaaaaa"] = gmail_message("m7aaaaaa", NEWS, "New jobs", "nothing listed")
+    listed = offer_pages(ctx, google, last=intake.MAX_SEARCH_PAGES)
+    assert Gmail(ctx).search("from:x") == ["m7aaaaaa"]
+    assert len(listed) == intake.MAX_SEARCH_PAGES
+
+
+def test_a_check_that_hits_the_page_limit_fails_without_handling_email(client, ctx, google):
+    connect(ctx)
+    last_complete(ctx, 5)
+    before = ctx.settings.get("gmail_complete_check")
+    google.messages["m7aaaaaa"] = gmail_message("m7aaaaaa", NEWS, "New jobs", LINKEDIN_ALERT)
+    offer_pages(ctx, google)
+    with pytest.raises(GmailError):
+        check(ctx)
+    assert ctx.db.value("SELECT COUNT(*) FROM inbox_items") == 0
+    assert ctx.settings.has("gmail_check_failed")
+    assert ctx.settings.get("gmail_complete_check") == before
+    assert GMAIL_NOTE in intake_text(client)
 
 
 def test_a_check_handles_the_oldest_email_first(ctx, google, runner):
