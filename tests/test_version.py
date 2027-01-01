@@ -4,6 +4,10 @@ import tomllib
 from pathlib import Path
 
 from jobhq import __version__
+from jobhq.config import load
+from jobhq.context import build
+
+from .conftest import FakeClaudeCode, FakeRunner, make_env
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -54,3 +58,13 @@ def test_release_env_image_is_the_newest_or_previous_release():
 def test_undated_sections_are_not_releases_and_versions_sort_as_numbers():
     changelog = "## Unreleased\n## 0.11.0 (unreleased)\n## 0.9.0 (2027-01-01)\n## 0.10.0 (2027-02-01)\n"
     assert dated_releases(changelog) == ["0.10.0", "0.9.0"]
+
+
+def test_outgoing_requests_send_the_app_version(tmp_path):
+    cfg = load(make_env(tmp_path), scrub=False)
+    ctx = build(cfg, runner=FakeRunner(), claude_code=FakeClaudeCode(tmp_path))  # no http: the app builds its own client
+    try:
+        assert ctx.http.headers["User-Agent"] == f"JobSearchHQ/{__version__} (+self-hosted)"
+    finally:
+        ctx.http.close()
+        ctx.db.close()
