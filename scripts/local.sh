@@ -187,7 +187,8 @@ cmd_restore() {
   fi
   docker rm -f jobhq-local-restore >/dev/null
   # The backup's data is locked with the key it was made with, so that key comes back too.
-  new=$(sed -n 's/^JOBHQ_SECRET=//p' "$from/settings.env" 2>/dev/null | tail -1)
+  new=""
+  [ ! -f "$from/settings.env" ] || new=$(sed -n 's/^JOBHQ_SECRET=//p' "$from/settings.env" | tail -1)
   [[ -z "$new" || "$new" =~ ^[A-Za-z0-9_-]{43,}$ ]] || die "The key in that backup's settings.env looks wrong, so nothing was changed in settings."
   old=$(get JOBHQ_SECRET)
   if [ -n "$new" ] && [ "$new" != "$old" ]; then
